@@ -63,7 +63,7 @@ DEFINE_string(force_mode, DEFAULT_MODE, "Force testing alternate testing mode (u
 DEFINE_string(force_iouring_disable, "",
               "Force testing mode (iouring_disabled) - disable io_uring");
 DEFINE_string(force_ublk_mode, "auto", "Force ublk for testing: enabled, disabled, or auto.");
-DEFINE_string(compression_method, "gz", "Default compression algorithm.");
+DEFINE_string(compression_method, "lz4", "Default compression algorithm.");
 DEFINE_int32(num_ublk_threads, 0, "Number of ublk threads to use for testing.");
 
 namespace android {

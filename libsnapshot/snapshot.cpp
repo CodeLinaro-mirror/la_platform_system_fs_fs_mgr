@@ -3566,8 +3566,11 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
         compression_algorithm = dap_metadata.vabc_compression_param();
         compression_factor = dap_metadata.compression_factor();
         if (compression_algorithm.empty()) {
-            // Older OTAs don't set an explicit compression type, so default to gz.
-            compression_algorithm = "gz";
+            LOG(ERROR) << "Compression algorithm not set in dap metadata, defaulting to lz4.";
+            compression_algorithm = "lz4";
+        } else if (compression_algorithm == "gz") {
+            LOG(WARNING)
+                    << "Using deprecated gz compression algorithm. Please use lz4 or zstd instead";
         }
         LOG(INFO) << "using compression algorithm: " << compression_algorithm
                   << ", max compressible block size: " << compression_factor;
@@ -4173,7 +4176,7 @@ std::unique_ptr<AutoDevice> SnapshotManager::EnsureMetadataMounted() {
             LOG(ERROR) << "Failed to check existence of " << metadata_dir_ << ": " << ec.message();
         } else {
             LOG(INFO) << "Metadata directory does not exist: " << metadata_dir_
-                       << ", assuming no OTA pending.";
+                      << ", assuming no OTA pending.";
         }
         return nullptr;
     }
