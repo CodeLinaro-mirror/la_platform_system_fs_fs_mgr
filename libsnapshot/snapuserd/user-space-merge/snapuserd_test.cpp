@@ -144,7 +144,7 @@ std::unique_ptr<ICowWriter> SnapuserdTestBase::CreateCowDeviceInternal() {
     cow_system_ = std::make_unique<TemporaryFile>(path);
 
     CowOptions options;
-    options.compression = "gz";
+    options.compression = "lz4";
 
     return CreateCowWriter(2, options, GetCowFd());
 }
@@ -1553,7 +1553,7 @@ std::vector<TestParam> GetVariableBlockTestConfigs() {
     std::vector<TestParam> testParams;
 
     std::vector<int> block_sizes = {4096, 8192, 16384, 32768, 65536, 131072};
-    std::vector<std::string> compression_algo = {"none", "lz4", "zstd", "gz"};
+    std::vector<std::string> compression_algo = {"none", "lz4", "zstd"};
     std::vector<int> threads = {1, 2};
     std::vector<bool> uring_configs = GetIoUringConfigs();
     bool use_ublk = false;

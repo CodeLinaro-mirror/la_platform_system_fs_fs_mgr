@@ -415,7 +415,7 @@ TEST_F(CowTestV3, ConsecutiveXorOp) {
 
 TEST_F(CowTestV3, AllOpsWithCompression) {
     CowOptions options;
-    options.compression = "gz";
+    options.compression = "lz4";
     options.op_count_max = 100;
     auto writer = CreateCowWriter(3, options, GetCowFd());
 
@@ -484,43 +484,6 @@ TEST_F(CowTestV3, AllOpsWithCompression) {
         iter->Next();
     }
     ASSERT_EQ(sink, data);
-}
-
-TEST_F(CowTestV3, GzCompression) {
-    CowOptions options;
-    options.op_count_max = 100;
-    options.compression = "gz";
-    auto writer = CreateCowWriter(3, options, GetCowFd());
-
-    std::string data = "This is some data, believe it";
-    data.resize(options.block_size, '\0');
-
-    ASSERT_TRUE(writer->AddRawBlocks(50, data.data(), data.size()));
-    ASSERT_TRUE(writer->Finalize());
-
-    ASSERT_EQ(lseek(cow_->fd, 0, SEEK_SET), 0);
-
-    CowReader reader;
-    ASSERT_TRUE(reader.Parse(cow_->fd));
-
-    auto header = reader.header_v3();
-    ASSERT_EQ(header.compression_algorithm, kCowCompressGz);
-
-    auto iter = reader.GetOpIter();
-    ASSERT_NE(iter, nullptr);
-    ASSERT_FALSE(iter->AtEnd());
-    auto op = iter->Get();
-
-    std::string sink(data.size(), '\0');
-
-    ASSERT_EQ(op->type(), kCowReplaceOp);
-    ASSERT_EQ(op->data_length, 56);  // compressed!
-    ASSERT_EQ(op->new_block, 50);
-    ASSERT_TRUE(ReadData(reader, op, sink.data(), sink.size()));
-    ASSERT_EQ(sink, data);
-
-    iter->Next();
-    ASSERT_TRUE(iter->AtEnd());
 }
 
 TEST_F(CowTestV3, ResumePointTest) {
@@ -936,7 +899,7 @@ std::vector<TestParam> GetTestConfigs() {
     std::vector<TestParam> testParams;
 
     std::vector<int> block_sizes = {4_KiB, 8_KiB, 16_KiB, 32_KiB, 64_KiB, 128_KiB, 256_KiB};
-    std::vector<std::string> compression_algo = {"none", "lz4", "zstd", "gz"};
+    std::vector<std::string> compression_algo = {"none", "lz4", "zstd"};
     std::vector<int> threads = {1, 2};
     // This will also test batch size
     std::vector<size_t> cluster_ops = {1, 256};

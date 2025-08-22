@@ -177,7 +177,7 @@ class OfflineSnapshotTest : public ::testing::Test {
 
 TEST_F(OfflineSnapshotTest, CompressedSnapshot) {
     CowOptions options;
-    options.compression = "gz";
+    options.compression = "lz4";
     options.max_blocks = {kBlockCount};
     options.scratch_space = false;
 
