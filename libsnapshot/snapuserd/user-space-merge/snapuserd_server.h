@@ -41,7 +41,6 @@ class UserSnapshotServer {
     volatile bool received_socket_signal_ = false;
     std::vector<struct pollfd> watched_fds_;
     bool is_socket_present_ = false;
-    bool is_server_running_ = false;
     bool is_ublk_enabled_ = false;
     std::unique_ptr<ISnapshotHandlerManager> handlers_;
     std::unique_ptr<IBlockServerFactory> block_server_factory_;
@@ -84,8 +83,6 @@ class UserSnapshotServer {
 
     void SetTerminating() { terminating_ = true; }
     void ReceivedSocketSignal() { received_socket_signal_ = true; }
-    void SetServerRunning() { is_server_running_ = true; }
-    bool IsServerRunning() { return is_server_running_; }
     bool SendSnapshotDeviceName(android::base::borrowed_fd fd, const std::string& device);
     bool SendSnapshotControlDeviceName(android::base::borrowed_fd fd, const std::string& device);
     void SetUeventHelper(UeventHelperCallback callback);

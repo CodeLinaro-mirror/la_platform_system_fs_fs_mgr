@@ -192,8 +192,6 @@ bool Daemon::StartServerForUserspaceSnapshots(int arg_start, int argc, char** ar
     // Set block_server_opener_
     user_server_.Initialize(FLAGS_ublk);
 
-    user_server_.SetServerRunning();
-
     if (FLAGS_socket_handoff) {
         return user_server_.RunForSocketHandoff();
     }
@@ -275,15 +273,11 @@ void Daemon::MaskAllSignals() {
 }
 
 void Daemon::Interrupt() {
-    if (user_server_.IsServerRunning()) {
-        user_server_.Interrupt();
-    }
+    user_server_.Interrupt();
 }
 
 void Daemon::ReceivedSocketSignal() {
-    if (user_server_.IsServerRunning()) {
-        user_server_.ReceivedSocketSignal();
-    }
+    user_server_.ReceivedSocketSignal();
 }
 
 void Daemon::SignalHandler(int signal) {
