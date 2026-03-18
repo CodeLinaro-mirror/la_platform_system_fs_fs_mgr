@@ -275,9 +275,6 @@ void Daemon::MaskAllSignals() {
 }
 
 void Daemon::Interrupt() {
-    // TODO: We cannot access system property during first stage init.
-    // Until we remove the dm-snapshot code, we will have this check
-    // and verify it through a temp variable.
     if (user_server_.IsServerRunning()) {
         user_server_.Interrupt();
     }

@@ -67,8 +67,7 @@ bool ReadCowHeader(android::base::borrowed_fd fd, CowHeaderV3* header) {
     return android::base::ReadFully(fd, header, header->prefix.header_size);
 }
 
-CowReader::CowReader(ReaderFlags reader_flag, bool is_merge)
-    : fd_(-1), header_(), fd_size_(0), reader_flag_(reader_flag), is_merge_(is_merge) {}
+CowReader::CowReader(bool is_merge) : fd_(-1), header_(), fd_size_(0), is_merge_(is_merge) {}
 
 std::unique_ptr<CowReader> CowReader::CloneCowReader() {
     auto cow = std::make_unique<CowReader>();
@@ -201,10 +200,6 @@ bool ByNewBlock(const CowOperation& a, const CowOperation& b) {
         return is_metadata_a < is_metadata_b;
     }
     return a.new_block < b.new_block;
-}
-
-bool ByRevNewBlock(const CowOperation& a, const CowOperation& b) {
-    return ByNewBlock(b, a);
 }
 
 bool CowReader::GetMergeOrder(std::vector<uint32_t>* merge_op_blocks) {
@@ -403,14 +398,7 @@ bool CowReader::PrepMergeOps() {
 
     // Sort the vector in increasing order if merging in user-space as
     // we can batch merge them when iterating from forward.
-    //
-    // dm-snapshot-merge requires decreasing order as we iterate the blocks
-    // in reverse order.
-    if (reader_flag_ == ReaderFlags::USERSPACE_MERGE) {
-        std::sort(ops_->begin() + ordered_ops_count, ops_->end(), ByNewBlock);
-    } else {
-        std::sort(ops_->begin() + ordered_ops_count, ops_->end(), ByRevNewBlock);
-    }
+    std::sort(ops_->begin() + ordered_ops_count, ops_->end(), ByNewBlock);
     LOG(INFO) << "Merge sequence ordered ops " << ordered_ops_count << " other ops "
               << ops_->size() - ordered_ops_count;
     if (header_.num_merge_ops > 0) {

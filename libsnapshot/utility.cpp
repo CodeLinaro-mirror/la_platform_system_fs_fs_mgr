@@ -98,37 +98,6 @@ AutoDeleteSnapshot::~AutoDeleteSnapshot() {
     }
 }
 
-Return InitializeKernelCow(const std::string& device) {
-    // When the kernel creates a persistent dm-snapshot, it requires a CoW file
-    // to store the modifications. The kernel interface does not specify how
-    // the CoW is used, and there is no standard associated.
-    // By looking at the current implementation, the CoW file is treated as:
-    // - a _NEW_ snapshot if its first 32 bits are zero, so the newly created
-    // dm-snapshot device will look like a perfect copy of the origin device;
-    // - an _EXISTING_ snapshot if the first 32 bits are equal to a
-    // kernel-specified magic number and the CoW file metadata is set as valid,
-    // so it can be used to resume the last state of a snapshot device;
-    // - an _INVALID_ snapshot otherwise.
-    // To avoid zero-filling the whole CoW file when a new dm-snapshot is
-    // created, here we zero-fill only the first chunk to be compliant with
-    // lvm.
-    constexpr ssize_t kDmSnapZeroFillSize = kSectorSize * kSnapshotChunkSize;
-
-    std::vector<uint8_t> zeros(kDmSnapZeroFillSize, 0);
-    android::base::unique_fd fd(open(device.c_str(), O_WRONLY | O_BINARY));
-    if (fd < 0) {
-        PLOG(ERROR) << "Can't open COW device: " << device;
-        return Return(FiemapStatus::FromErrno(errno));
-    }
-
-    LOG(INFO) << "Zero-filling COW device: " << device;
-    if (!android::base::WriteFully(fd, zeros.data(), kDmSnapZeroFillSize)) {
-        PLOG(ERROR) << "Can't zero-fill COW device for " << device;
-        return Return(FiemapStatus::FromErrno(errno));
-    }
-    return Return::Ok();
-}
-
 std::unique_ptr<AutoUnmountDevice> AutoUnmountDevice::New(const std::string& path) {
     Fstab fstab;
     if (!ReadDefaultFstab(&fstab)) {

@@ -3555,7 +3555,7 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
 
     const bool using_snapuserd = userspace_snapshots || legacy_compression;
     if (!using_snapuserd) {
-        LOG(ERROR) << "Using legacy Virtual A/B (dm-snapshot)";
+        LOG(ERROR) << "Userspace snapshots are required";
         return Return::Error();
     }
     auto disable_ublk_through_manifest = false;
@@ -3687,8 +3687,6 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
         LOG(INFO) << "Using ublk snapshots: " << status.ublk_snapshots_enabled();
     } else if (legacy_compression) {
         LOG(INFO) << "Virtual A/B using legacy snapuserd";
-    } else {
-        LOG(INFO) << "Virtual A/B using dm-snapshot";
     }
 
     if (!device()->IsTestDevice() && using_snapuserd) {
@@ -3908,36 +3906,27 @@ Return SnapshotManager::InitializeUpdateSnapshots(
             return Return::Error();
         }
 
-        if (it->second.using_snapuserd()) {
-            unique_fd fd(open(cow_path.c_str(), O_RDWR | O_CLOEXEC));
-            if (fd < 0) {
-                PLOG(ERROR) << "open " << cow_path << " failed for snapshot "
-                            << cow_params.partition_name;
-                return Return::Error();
-            }
+        unique_fd fd(open(cow_path.c_str(), O_RDWR | O_CLOEXEC));
+        if (fd < 0) {
+            PLOG(ERROR) << "open " << cow_path << " failed for snapshot "
+                        << cow_params.partition_name;
+            return Return::Error();
+        }
 
-            CowOptions options;
-            if (device()->IsTestDevice()) {
-                options.scratch_space = false;
-            }
-            options.compression = it->second.compression_algorithm();
-            if (cow_version >= 3) {
-                options.op_count_max = it->second.estimated_ops_buffer_size();
-                options.max_blocks = {it->second.device_size() / options.block_size};
-            }
+        CowOptions options;
+        if (device()->IsTestDevice()) {
+            options.scratch_space = false;
+        }
+        options.compression = it->second.compression_algorithm();
+        if (cow_version >= 3) {
+            options.op_count_max = it->second.estimated_ops_buffer_size();
+            options.max_blocks = {it->second.device_size() / options.block_size};
+        }
 
-            auto writer = CreateCowWriter(cow_version, options, std::move(fd));
-            if (!writer->Finalize()) {
-                LOG(ERROR) << "Could not initialize COW device for " << target_partition->name();
-                return Return::Error();
-            }
-        } else {
-            auto ret = InitializeKernelCow(cow_path);
-            if (!ret.is_ok()) {
-                LOG(ERROR) << "Can't zero-fill COW device for " << target_partition->name() << ": "
-                           << cow_path;
-                return AddRequiredSpace(ret, all_snapshot_status);
-            }
+        auto writer = CreateCowWriter(cow_version, options, std::move(fd));
+        if (!writer->Finalize()) {
+            LOG(ERROR) << "Could not initialize COW device for " << target_partition->name();
+            return Return::Error();
         }
         // Let destructor of created_devices_for_cow to unmap the COW devices.
     };

@@ -1347,56 +1347,6 @@ TEST_F(CowTest, ResumeSeqOp) {
     ASSERT_TRUE(iter->AtEnd());
 }
 
-TEST_F(CowTest, RevMergeOpItrTest) {
-    CowOptions options;
-    options.cluster_ops = 5;
-    options.num_merge_ops = 1;
-    CowWriterV2 writer(options, GetCowFd());
-    uint32_t sequence[] = {2, 10, 6, 7, 3, 5};
-
-    ASSERT_TRUE(writer.Initialize());
-
-    ASSERT_TRUE(writer.AddSequenceData(6, sequence));
-    ASSERT_TRUE(writer.AddCopy(6, 13));
-    ASSERT_TRUE(writer.AddZeroBlocks(12, 1));
-    ASSERT_TRUE(writer.AddZeroBlocks(8, 1));
-    ASSERT_TRUE(writer.AddZeroBlocks(11, 1));
-    ASSERT_TRUE(writer.AddCopy(3, 15));
-    ASSERT_TRUE(writer.AddCopy(2, 11));
-    ASSERT_TRUE(writer.AddZeroBlocks(4, 1));
-    ASSERT_TRUE(writer.AddZeroBlocks(9, 1));
-    ASSERT_TRUE(writer.AddCopy(5, 16));
-    ASSERT_TRUE(writer.AddZeroBlocks(1, 1));
-    ASSERT_TRUE(writer.AddCopy(10, 12));
-    ASSERT_TRUE(writer.AddCopy(7, 14));
-    ASSERT_TRUE(writer.Finalize());
-
-    // New block in cow order is 6, 12, 8, 11, 3, 2, 4, 9, 5, 1, 10, 7
-    // New block in merge order is 2, 10, 6, 7, 3, 5, 12, 11, 9, 8, 4, 1
-    // RevMergeOrder is 1, 4, 8, 9, 11, 12, 5, 3, 7, 6, 10, 2
-    // new block 2 is "already merged", so will be left out.
-
-    std::vector<uint64_t> revMergeOpSequence = {1, 4, 8, 9, 11, 12, 5, 3, 7, 6, 10};
-
-    ASSERT_EQ(lseek(cow_->fd, 0, SEEK_SET), 0);
-
-    CowReader reader;
-    ASSERT_TRUE(reader.Parse(cow_->fd));
-    auto iter = reader.GetRevMergeOpIter();
-    auto expected_new_block = revMergeOpSequence.begin();
-
-    while (!iter->AtEnd() && expected_new_block != revMergeOpSequence.end()) {
-        const auto& op = iter->Get();
-
-        ASSERT_EQ(op->new_block, *expected_new_block);
-
-        iter->Next();
-        expected_new_block++;
-    }
-    ASSERT_EQ(expected_new_block, revMergeOpSequence.end());
-    ASSERT_TRUE(iter->AtEnd());
-}
-
 TEST_F(CowTest, ParseOptionsTest) {
     CowOptions options;
     std::vector<std::pair<std::string, bool>> testcases = {
@@ -1407,55 +1357,6 @@ TEST_F(CowTest, ParseOptionsTest) {
         CowWriterV2 writer(options, GetCowFd());
         ASSERT_EQ(writer.Initialize(), testcases[i].second);
     }
-}
-
-TEST_F(CowTest, LegacyRevMergeOpItrTest) {
-    CowOptions options;
-    options.cluster_ops = 5;
-    options.num_merge_ops = 1;
-    CowWriterV2 writer(options, GetCowFd());
-
-    ASSERT_TRUE(writer.Initialize());
-
-    ASSERT_TRUE(writer.AddCopy(2, 11));
-    ASSERT_TRUE(writer.AddCopy(10, 12));
-    ASSERT_TRUE(writer.AddCopy(6, 13));
-    ASSERT_TRUE(writer.AddCopy(7, 14));
-    ASSERT_TRUE(writer.AddCopy(3, 15));
-    ASSERT_TRUE(writer.AddCopy(5, 16));
-    ASSERT_TRUE(writer.AddZeroBlocks(12, 1));
-    ASSERT_TRUE(writer.AddZeroBlocks(8, 1));
-    ASSERT_TRUE(writer.AddZeroBlocks(11, 1));
-    ASSERT_TRUE(writer.AddZeroBlocks(4, 1));
-    ASSERT_TRUE(writer.AddZeroBlocks(9, 1));
-    ASSERT_TRUE(writer.AddZeroBlocks(1, 1));
-
-    ASSERT_TRUE(writer.Finalize());
-
-    // New block in cow order is 2, 10, 6, 7, 3, 5, 12, 8, 11, 4, 9, 1
-    // New block in merge order is 2, 10, 6, 7, 3, 5, 12, 11, 9, 8, 4, 1
-    // RevMergeOrder is 1, 4, 8, 9, 11, 12, 5, 3, 7, 6, 10, 2
-    // new block 2 is "already merged", so will be left out.
-
-    std::vector<uint64_t> revMergeOpSequence = {1, 4, 8, 9, 11, 12, 5, 3, 7, 6, 10};
-
-    ASSERT_EQ(lseek(cow_->fd, 0, SEEK_SET), 0);
-
-    CowReader reader;
-    ASSERT_TRUE(reader.Parse(cow_->fd));
-    auto iter = reader.GetRevMergeOpIter();
-    auto expected_new_block = revMergeOpSequence.begin();
-
-    while (!iter->AtEnd() && expected_new_block != revMergeOpSequence.end()) {
-        const auto& op = iter->Get();
-
-        ASSERT_EQ(op->new_block, *expected_new_block);
-
-        iter->Next();
-        expected_new_block++;
-    }
-    ASSERT_EQ(expected_new_block, revMergeOpSequence.end());
-    ASSERT_TRUE(iter->AtEnd());
 }
 
 TEST_F(CowTest, InvalidMergeOrderTest) {

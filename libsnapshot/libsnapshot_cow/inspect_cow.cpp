@@ -124,7 +124,7 @@ static bool Inspect(const std::string& path) {
         }
     }
 
-    CowReader reader(CowReader::ReaderFlags::USERSPACE_MERGE, true);
+    CowReader reader(true);
 
     auto start_time = std::chrono::steady_clock::now();
     if (!reader.Parse(fd)) {

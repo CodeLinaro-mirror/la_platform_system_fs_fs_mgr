@@ -392,17 +392,6 @@ class SnapshotTest : public ::testing::Test {
         if (!sm->CreateCowImage(lock_.get(), name)) {
             return AssertionFailure() << "Cannot create COW image " << name;
         }
-        std::string cow_device;
-        auto map_res = MapCowImage(name, 10s, &cow_device);
-        if (!map_res) {
-            return map_res;
-        }
-        if (!InitializeKernelCow(cow_device)) {
-            return AssertionFailure() << "Cannot zero fill " << cow_device;
-        }
-        if (!sm->UnmapCowImage(name)) {
-            return AssertionFailure() << "Cannot unmap " << name << " after zero filling it";
-        }
         return AssertionSuccess();
     }
 
