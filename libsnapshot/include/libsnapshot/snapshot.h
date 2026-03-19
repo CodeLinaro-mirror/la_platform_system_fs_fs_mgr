@@ -408,8 +408,6 @@ class SnapshotManager final : public ISnapshotManager {
     // Resume the snapshot merge.
     bool ResumeSnapshotMerge();
 
-    enum class SnapshotDriver { DM_USER, UBLK };
-
     bool UpdateUsesUblk();
     // Add new public entries above this line.
 
@@ -492,8 +490,6 @@ class SnapshotManager final : public ISnapshotManager {
         int lock_mode_;
     };
     static std::unique_ptr<LockedFile> OpenFile(const std::string& file, int lock_flags);
-
-    SnapshotDriver GetSnapshotDriver(LockedFile* lock);
 
     // Create a new snapshot record. This creates the backing COW store and
     // persists information needed to map the device. The device can be mapped
