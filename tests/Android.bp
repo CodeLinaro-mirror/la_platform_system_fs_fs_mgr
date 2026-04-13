@@ -22,6 +22,7 @@ cc_test {
     test_suites: [
         "cts",
         "device-tests",
+        "cts-sdv",
     ],
     compile_multilib: "both",
     multilib: {
@@ -79,7 +80,7 @@ sh_test {
 java_test_host {
     name: "fs_mgr_vendor_overlay_test",
 
-    srcs:  ["src/**/VendorOverlayHostTest.java"],
+    srcs: ["src/**/VendorOverlayHostTest.java"],
 
     libs: ["tradefed"],
 
