@@ -27,8 +27,10 @@
 #include <sys/vfs.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <limits>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -460,8 +462,9 @@ static FiemapStatus AllocateFile(int file_fd, const std::string& file_path, uint
     }
 
     // F2FS can return EAGAIN and partially fallocate. Keep trying to fallocate,
-    // and if we don't make forward progress, return ENOSPC.
+    // and if we don't make forward progress for 30s, return ENOSPC.
     std::optional<off_t> prev_size;
+    auto start_time = std::chrono::steady_clock::now();
     while (true) {
         if (fallocate(file_fd, 0, 0, file_size) == 0) {
             break;
@@ -477,15 +480,21 @@ static FiemapStatus AllocateFile(int file_fd, const std::string& file_path, uint
             PLOG(ERROR) << "Failed to fstat after fallocate failure: " << file_path;
             return FiemapStatus::FromErrno(errno);
         }
-        if (!prev_size) {
+
+        if (!prev_size || *prev_size < s.st_size) {
             prev_size = {s.st_size};
-            continue;
+            start_time = std::chrono::steady_clock::now();
+        } else {
+            auto now = std::chrono::steady_clock::now();
+            auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - start_time);
+            if (elapsed.count() >= 30) {
+                LOG(ERROR) << "Fallocate retry failed, got " << s.st_size << ", asked for "
+                           << file_size << " (timeout after 30s)";
+                return FiemapStatus(FiemapStatus::ErrorCode::NO_SPACE);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
-        if (*prev_size >= s.st_size) {
-            LOG(ERROR) << "Fallocate retry failed, got " << s.st_size << ", asked for "
-                       << file_size;
-            return FiemapStatus(FiemapStatus::ErrorCode::NO_SPACE);
-        }
+
         LOG(INFO) << "Retrying fallocate, got " << s.st_size << ", asked for " << file_size;
     }
 
