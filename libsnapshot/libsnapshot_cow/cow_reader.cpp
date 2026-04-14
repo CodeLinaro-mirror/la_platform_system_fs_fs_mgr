@@ -83,6 +83,7 @@ std::unique_ptr<CowReader> CowReader::CloneCowReader() {
     cow->num_ordered_ops_to_merge_ = num_ordered_ops_to_merge_;
     cow->xor_data_loc_ = xor_data_loc_;
     cow->is_merge_ = is_merge_;
+    cow->num_ordered_ops_ = num_ordered_ops_;
     return cow;
 }
 
@@ -393,6 +394,7 @@ bool CowReader::PrepMergeOps() {
         }
     }
 
+    num_ordered_ops_ = ordered_ops_count;
     if (ordered_ops_count > header_.num_merge_ops) {
         num_ordered_ops_to_merge_ = ordered_ops_count - header_.num_merge_ops;
     } else {

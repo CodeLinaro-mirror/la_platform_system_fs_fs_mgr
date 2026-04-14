@@ -22,6 +22,7 @@
 #include <android-base/strings.h>
 #include <snapuserd/dm_user_block_server.h>
 
+#include <com_android_libsnapshot.h>
 #include <future>
 
 #include "merge_worker.h"
@@ -77,18 +78,34 @@ std::unique_ptr<CowReader> SnapshotHandler::CloneReaderForWorker() {
     return reader_->CloneCowReader();
 }
 
+std::optional<int> SnapshotHandler::FindRaIndex(uint64_t block) const {
+    if (!block_to_ra_index_legacy_.empty()) {
+        auto it = block_to_ra_index_legacy_.find(block);
+        if (it == block_to_ra_index_legacy_.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    } else {
+        auto it = block_to_ra_index_.find(block);
+        if (it == block_to_ra_index_.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    }
+}
+
 void SnapshotHandler::SetReconstructedFromCow(uint64_t block) {
-    auto it = block_to_ra_index_.find(block);
-    if (it == block_to_ra_index_.end()) {
+    std::optional<int> ra_index = FindRaIndex(block);
+    if (!ra_index.has_value()) {
         SNAP_LOG(ERROR) << "Failed to find ra_index for reconstructed block: " << block;
         return;
     }
 
-    int ra_index = it->second;
-    MergeGroupState* blk_state = merge_blk_state_[ra_index].get();
+    int index = ra_index.value();
+    MergeGroupState* blk_state = merge_blk_state_[index].get();
     std::lock_guard<std::mutex> lock(blk_state->m_lock);
     blk_state->reconstructed_from_cow = true;
-    SNAP_LOG(INFO) << "RA-Index: " << ra_index << " marked as reconstructed from COW.";
+    SNAP_LOG(INFO) << "RA-Index: " << index << " marked as reconstructed from COW.";
 }
 
 void SnapshotHandler::UpdateMergeCompletionPercentage() {
@@ -211,6 +228,18 @@ bool SnapshotHandler::ReadMetadata() {
     int ra_index = 0;
 
     size_t copy_ops = 0, replace_ops = 0, zero_ops = 0, xor_ops = 0;
+    std::vector<uint64_t> keys;
+    std::vector<int> values;
+    const bool use_flat_map = com::android::libsnapshot::snapuserd_memory_efficient_containers();
+    if (use_flat_map) {
+        keys.reserve(reader_->get_num_ordered_ops());
+        values.reserve(reader_->get_num_ordered_ops());
+        block_to_ra_index_legacy_.clear();
+    } else {
+        block_to_ra_index_legacy_.reserve(reader_->get_num_ordered_ops());
+        block_to_ra_index_.clear();
+    }
+    chunk_vec_.reserve(reader_->get_num_total_data_ops());
 
     while (!cowop_iter->AtEnd()) {
         const CowOperation* cow_op = cowop_iter->Get();
@@ -229,7 +258,12 @@ bool SnapshotHandler::ReadMetadata() {
 
         if (IsOrderedOp(*cow_op)) {
             ra_thread_ = true;
-            block_to_ra_index_[cow_op->new_block] = ra_index;
+            if (use_flat_map) {
+                keys.push_back(cow_op->new_block);
+                values.push_back(ra_index);
+            } else {
+                block_to_ra_index_legacy_[cow_op->new_block] = ra_index;
+            }
             num_ra_ops_per_iter -= 1;
 
             if ((ra_index + 1) - merge_blk_state_.size() == 1) {
@@ -248,8 +282,15 @@ bool SnapshotHandler::ReadMetadata() {
         cowop_iter->Next();
     }
 
-    chunk_vec_.shrink_to_fit();
+    if (use_flat_map) {
+        block_to_ra_index_ = BuildAndDedupFlatMapInputs(keys, values);
+        LOG(INFO) << "Using flat map for RA index mapping with size: " << block_to_ra_index_.size();
+    } else {
+        LOG(INFO) << "Using unordered map for RA index mapping with size: "
+                  << block_to_ra_index_legacy_.size();
+    }
 
+    chunk_vec_.shrink_to_fit();
     // Sort the vector based on sectors as we need this during un-aligned access
     std::sort(chunk_vec_.begin(), chunk_vec_.end(), compare);
 

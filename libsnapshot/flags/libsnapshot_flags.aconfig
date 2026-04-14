@@ -26,3 +26,12 @@ flag {
   description: "Use more memmory efficient data structures/algorithms, such as ExtentMap, bitset, inline sorting, etc"
   bug: "475862875"
 }
+
+flag {
+  name: "snapuserd_memory_efficient_containers"
+  is_exported: false
+  namespace: "android_kernel"
+  description: "Use more memory efficient containers in snapuserd, such as flat_map"
+  bug: "475862875"
+  is_fixed_read_only: true
+}
