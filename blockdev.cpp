@@ -135,7 +135,7 @@ Result<void> ConfigureQueueDepth(const std::string& loop_device_path,
     const std::string loop_device_name = Basename(loop_device_path);
 
     const auto qd = BlockDeviceQueueDepth(file_path);
-    if (!qd.ok()) {
+    if (!qd.has_value()) {
         return qd.error();
     }
     const std::string nr_requests = StringPrintf("%u", *qd);
