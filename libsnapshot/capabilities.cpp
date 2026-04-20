@@ -36,10 +36,6 @@ static bool KernelSupportsUblk() {
     return major > 6 || (major == 6 && minor >= 6);
 }
 
-static bool IsVabcWithUblkSupportEnabledByFlag() {
-    return com::android::libsnapshot::vabc_with_ublk_support();
-}
-
 bool IsUblkEnabled() {
     // Allow override for testing ublk mode
     std::string test_mode = android::base::GetProperty("snapuserd.test.ublk.force_mode", "");
@@ -50,10 +46,9 @@ bool IsUblkEnabled() {
         property_enabled = false;
     }
 
-    bool flag_enabled = IsVabcWithUblkSupportEnabledByFlag();
     bool kernel_support = KernelSupportsUblk();
 
-    return (property_enabled && flag_enabled && kernel_support);
+    return (property_enabled && kernel_support);
 }
 
 bool IsSnapuserdReadBatchingEnabled() {
