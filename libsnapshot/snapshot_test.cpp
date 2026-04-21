@@ -212,7 +212,7 @@ class SnapshotTest : public ::testing::Test {
                 "test_partition_b-cow",
         };
         for (const auto& partition : partitions) {
-            DeleteDevice(partition);
+            ASSERT_TRUE(DeleteDevice(partition));
         }
 
         if (sm->GetUpdateState() != UpdateState::None) {
