@@ -41,6 +41,7 @@ enum class SubCommand {
     kAddGroup,
     kRemoveGroup,
     kChangeGroup,
+    kRename,
 };
 
 static int usage(const char* program, SubCommand cmd = SubCommand::kUnknown) {
@@ -51,6 +52,7 @@ static int usage(const char* program, SubCommand cmd = SubCommand::kUnknown) {
     std::cerr << "Usage:\n";
     std::cerr << "  " << program << " add [options] SUPER_DEVICE PARTNAME PARTGROUP\n";
     std::cerr << "  " << program << " remove [options] SUPER_DEVICE PARTNAME\n";
+    std::cerr << "  " << program << " rename [options] SUPER_DEVICE OLD_NAME NEW_NAME\n";
     std::cerr << "\n";
 
     if (cmd == SubCommand::kUnknown || cmd == SubCommand::kAdd) {
@@ -92,6 +94,12 @@ static int usage(const char* program, SubCommand cmd = SubCommand::kUnknown) {
         std::cerr << "  PARTNAME                      Name of the partition to move.\n";
         std::cerr << "  GROUPNAME                     Name of the new group for the partition.\n";
     }
+    if (cmd == SubCommand::kUnknown || cmd == SubCommand::kRename) {
+        std::cerr << "\nrename sub-command options:\n";
+        std::cerr << "  SUPER_DEVICE                  Path to the super block device.\n";
+        std::cerr << "  OLD_NAME                      Current name of the partition.\n";
+        std::cerr << "  NEW_NAME                      New name for the partition.\n";
+    }
     std::cerr << "\nCommon options:\n";
     std::cerr << "  --slot <number>               Metadata slot number to use (default is 0).\n";
     std::cerr << "  -h, --help                    Show this help message.\n";
@@ -112,6 +120,7 @@ class SuperModifyHelper final {
     bool AddGroup(const std::string& group_name, uint64_t maximum_size);
     bool RemoveGroup(const std::string& group_name, bool force);
     bool ChangePartitionGroup(const std::string& partition_name, const std::string& group_name);
+    bool RenamePartition(const std::string& old_name, const std::string& new_name);
     bool Finalize();
 
   private:
@@ -251,6 +260,25 @@ bool SuperModifyHelper::ChangePartitionGroup(const std::string& partition_name,
     return UpdateSuperMetadata();
 }
 
+bool SuperModifyHelper::RenamePartition(const std::string& old_name, const std::string& new_name) {
+    auto partition = builder_->FindPartition(old_name);
+    if (!partition) {
+        std::cerr << "Could not find partition to rename: " << old_name << "\n";
+        return false;
+    }
+    if (new_name.size() >= sizeof(LpMetadataPartition::name)) {
+        std::cerr << "New name too long: " << new_name << " (max 35 characters)\n";
+        return false;
+    }
+    if (!builder_->RenamePartition(partition, new_name)) {
+        std::cerr << "Failed to rename partition " << old_name << " to " << new_name << ".\n";
+        return false;
+    }
+    std::cout << "Successfully renamed partition " << old_name << " to " << new_name << "."
+              << std::endl;
+    return UpdateSuperMetadata();
+}
+
 bool SuperModifyHelper::OpenSuperDevice() {
     super_device_fd_.reset(open(super_device_path_.c_str(), O_RDWR | O_CLOEXEC));
     if (super_device_fd_ < 0) {
@@ -310,6 +338,11 @@ enum class RemoveGroupOptionCode : int {
 };
 
 enum class ChangeGroupOptionCode : int {
+    kSlot = 1,
+    kHelp = 'h',
+};
+
+enum class RenameOptionCode : int {
     kSlot = 1,
     kHelp = 'h',
 };
@@ -582,6 +615,50 @@ int HandleChangeGroupCommand(int argc, char* argv[], const char* program_name) {
     return EX_OK;
 }
 
+int HandleRenameCommand(int argc, char* argv[], const char* program_name) {
+    struct option options[] = {
+            {"slot", required_argument, nullptr, static_cast<int>(RenameOptionCode::kSlot)},
+            {"help", no_argument, nullptr, static_cast<int>(RenameOptionCode::kHelp)},
+            {nullptr, 0, nullptr, 0},
+    };
+
+    uint32_t slot = 0;
+    int rv;
+    optind = 1;
+    while ((rv = getopt_long(argc, argv, "h", options, nullptr)) != -1) {
+        switch (rv) {
+            case static_cast<int>(RenameOptionCode::kHelp):
+                return usage(program_name, SubCommand::kRename);
+            case static_cast<int>(RenameOptionCode::kSlot):
+                if (!android::base::ParseUint(optarg, &slot)) {
+                    std::cerr << "Error: Invalid argument for --slot: " << optarg << "\n";
+                    return usage(program_name, SubCommand::kRename);
+                }
+                break;
+            default:
+                return usage(program_name, SubCommand::kRename);
+        }
+    }
+
+    if (argc - optind != 3) {
+        std::cerr << "Error: Incorrect number of arguments for 'rename'.\n\n";
+        return usage(program_name, SubCommand::kRename);
+    }
+
+    std::string super_device_path = argv[optind++];
+    std::string old_name = argv[optind++];
+    std::string new_name = argv[optind++];
+
+    SuperModifyHelper helper(super_device_path, slot);
+    if (!helper.Open()) return EX_SOFTWARE;
+    if (!helper.RenamePartition(old_name, new_name)) return EX_SOFTWARE;
+    if (!helper.Finalize()) return EX_SOFTWARE;
+
+    std::cout << "lpmodify rename: Partition " << old_name << " renamed to " << new_name
+              << " successfully.\n";
+    return EX_OK;
+}
+
 int main(int argc, char* argv[]) {
     const char* program_name = argv[0];
 
@@ -603,6 +680,8 @@ int main(int argc, char* argv[]) {
         return HandleRemoveGroupCommand(argc - 1, argv + 1, program_name);
     } else if (subcommand_str == "chgrp") {
         return HandleChangeGroupCommand(argc - 1, argv + 1, program_name);
+    } else if (subcommand_str == "rename") {
+        return HandleRenameCommand(argc - 1, argv + 1, program_name);
     } else if (subcommand_str == "--help" || subcommand_str == "-h") {
         return usage(program_name);
     } else {

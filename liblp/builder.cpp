@@ -496,6 +496,32 @@ Partition* MetadataBuilder::FindPartition(std::string_view name) const {
     return nullptr;
 }
 
+bool MetadataBuilder::RenamePartition(Partition* partition, std::string_view new_name) {
+    if (new_name.empty()) {
+        LERROR << "Partition must have a non-empty name.";
+        return false;
+    }
+    if (new_name.size() >= sizeof(LpMetadataPartition::name)) {
+        LERROR << "Partition name is too long: " << new_name;
+        return false;
+    }
+    if (partition->name() == new_name) {
+        return true;
+    }
+    if (FindPartition(new_name)) {
+        LERROR << "Attempting to rename partition to existing name: " << new_name;
+        return false;
+    }
+    for (char c : new_name) {
+        if (!isalnum(c) && c != '_') {
+            LERROR << "Partition name contains invalid character: " << c;
+            return false;
+        }
+    }
+    partition->name_ = new_name;
+    return true;
+}
+
 PartitionGroup* MetadataBuilder::FindGroup(std::string_view group_name) const {
     for (const auto& group : groups_) {
         if (group->name() == group_name) {

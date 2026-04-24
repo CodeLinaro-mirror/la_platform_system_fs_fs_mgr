@@ -290,6 +290,10 @@ class MetadataBuilder {
     // Find a partition by name. If no partition is found, nullptr is returned.
     Partition* FindPartition(std::string_view name) const;
 
+    // Rename a partition. If a partition with the given new name already exists,
+    // false is returned.
+    bool RenamePartition(Partition* partition, std::string_view new_name);
+
     // Find a group by name. If no group is found, nullptr is returned.
     PartitionGroup* FindGroup(std::string_view name) const;
 
