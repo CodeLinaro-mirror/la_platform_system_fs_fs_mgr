@@ -86,6 +86,7 @@ static constexpr char kBootSnapshotsWithoutSlotSwitch[] =
         "/metadata/ota/snapshot-boot-without-slot-switch";
 static constexpr char kBootIndicatorPath[] = "/metadata/ota/snapshot-boot";
 static constexpr char kRollbackIndicatorPath[] = "/metadata/ota/rollback-indicator";
+static constexpr char kGlobalMergeReportPath[] = "/metadata/ota/merge_stats";
 static constexpr auto kUpdateStateCheckInterval = 2s;
 
 /*
@@ -2556,6 +2557,10 @@ bool SnapshotManager::MapTempOtaMetadataPartitionIfNeeded(
 
 std::string SnapshotManager::GetGlobalRollbackIndicatorPath() {
     return kRollbackIndicatorPath;
+}
+
+std::string SnapshotManager::GetGlobalMergeReportFilePath() {
+    return kGlobalMergeReportPath;
 }
 
 bool SnapshotManager::NeedSnapshotsInFirstStageMount() {

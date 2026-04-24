@@ -330,6 +330,7 @@ class SnapshotManager final : public ISnapshotManager {
 
     // Helper function for second stage init to restorecon on the rollback indicator.
     static std::string GetGlobalRollbackIndicatorPath();
+    static std::string GetGlobalMergeReportFilePath();
 
     // Populate |snapuserd_argv| with the necessary arguments to restart snapuserd
     // after loading selinux policy.
