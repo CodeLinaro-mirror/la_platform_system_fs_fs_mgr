@@ -142,33 +142,6 @@ static std::string GetCowName(const std::string& snapshot_name) {
     return snapshot_name + "-cow";
 }
 
-SnapshotManager::SnapshotDriver SnapshotManager::GetSnapshotDriver(LockedFile* lock) {
-    if (UpdateUsesUblk(lock)) {
-        return SnapshotManager::SnapshotDriver::UBLK;
-    } else {
-        return SnapshotManager::SnapshotDriver::DM_USER;
-    }
-}
-
-static std::string GetSnapshotCowName(const std::string& snapshot_name,
-                                      SnapshotManager::SnapshotDriver driver) {
-    // dm-user block device will act as a snapshot device. We identify it with
-    // the same partition name so that when partitions can be mounted off
-    // dm-user.
-
-    switch (driver) {
-        case SnapshotManager::SnapshotDriver::DM_USER:
-        case SnapshotManager::SnapshotDriver::UBLK: {
-            return snapshot_name;
-        }
-
-        default: {
-            LOG(ERROR) << "Invalid snapshot driver";
-            return "";
-        }
-    }
-}
-
 static std::string GetCowImageDeviceName(const std::string& snapshot_name) {
     return snapshot_name + "-cow-img";
 }
@@ -1006,9 +979,7 @@ bool SnapshotManager::MapSourceDevice(LockedFile* lock, const std::string& name,
 
 bool SnapshotManager::UnmapSnapshot(LockedFile* lock, const std::string& name) {
     CHECK(lock);
-    auto snapshot_driver = GetSnapshotDriver(lock);
-    auto dm_user_name = GetSnapshotCowName(name, snapshot_driver);
-    auto state = dm_.GetState(dm_user_name);
+    auto state = dm_.GetState(name);
     if (state == DmDeviceState::INVALID) {
         return true;
     }
@@ -1034,25 +1005,25 @@ bool SnapshotManager::UnmapSnapshot(LockedFile* lock, const std::string& name) {
     // to unmap; hence, we can't be deleting the device
     // as the table would be mounted off partitions and will fail.
     if (snapshot_status.state() != SnapshotState::MERGE_COMPLETED) {
-        if (!DeleteDeviceIfExists(dm_user_name, 4000ms)) {
-            LOG(ERROR) << "Cannot unmap " << dm_user_name;
+        if (!DeleteDeviceIfExists(name, 4000ms)) {
+            LOG(ERROR) << "Cannot unmap " << name;
             return false;
         }
     }
 
     // Only tell snapuserd if the device is actually mapped
     if (is_mapped && EnsureSnapuserdConnected()) {
-        LOG(DEBUG) << "UnmapSnapshot: " << dm_user_name;
-        if (!snapuserd_client_->WaitForDeviceDelete(dm_user_name)) {
-            LOG(ERROR) << "Failed to wait for " << dm_user_name << " control device to delete";
+        LOG(DEBUG) << "UnmapSnapshot: " << name;
+        if (!snapuserd_client_->WaitForDeviceDelete(name)) {
+            LOG(ERROR) << "Failed to wait for " << name << " control device to delete";
             return false;
         }
     }
 
     // Ensure the control device is gone so we don't run into ABA problems.
     // This is only needed for DM_USER
-    if (snapshot_driver == SnapshotManager::SnapshotDriver::DM_USER) {
-        auto control_device = "/dev/dm-user/" + dm_user_name;
+    if (!UpdateUsesUblk(lock)) {
+        auto control_device = "/dev/dm-user/" + name;
         if (!android::fs_mgr::WaitForFileDeleted(control_device, 10s)) {
             LOG(ERROR) << "Timed out waiting for " << control_device << " to unlink";
             return false;
@@ -2052,21 +2023,18 @@ bool SnapshotManager::PerformInitTransition(InitTransition transition,
     size_t num_cows = 0;
     size_t ok_cows = 0;
     for (const auto& snapshot : snapshots) {
-        std::string user_cow_name = GetSnapshotCowName(snapshot, GetSnapshotDriver(lock.get()));
-
-        if (dm_.GetState(user_cow_name) == DmDeviceState::INVALID) {
+        if (dm_.GetState(snapshot) == DmDeviceState::INVALID) {
             continue;
         }
 
         DeviceMapper::TargetInfo target;
-        if (!GetSingleTarget(user_cow_name, TableQuery::Table, &target)) {
+        if (!GetSingleTarget(snapshot, TableQuery::Table, &target)) {
             continue;
         }
 
         auto target_type = DeviceMapper::GetTargetType(target.spec);
-        if (target_type != "user" &&
-            !(target_type == "linear" && IsParentUblkDevice(user_cow_name))) {
-            LOG(ERROR) << "Unexpected target type for " << user_cow_name << ": " << target_type;
+        if (target_type != "user" && !(target_type == "linear" && IsParentUblkDevice(snapshot))) {
+            LOG(ERROR) << "Unexpected target type for " << snapshot << ": " << target_type;
             continue;
         }
 
@@ -2078,7 +2046,7 @@ bool SnapshotManager::PerformInitTransition(InitTransition transition,
             continue;
         }
 
-        auto misc_name = user_cow_name;
+        auto misc_name = snapshot;
 
         std::string source_device_name;
         if (snapshot_status.old_partition_size() > 0) {
@@ -2121,10 +2089,10 @@ bool SnapshotManager::PerformInitTransition(InitTransition transition,
             continue;
         }
         // We need dm-user devices only if we are not using ublk
-        if (!UpdateUsesUblk()) {
+        if (!UpdateUsesUblk(lock.get())) {
             DmTable table;
             table.Emplace<DmTargetUser>(0, target.spec.length, misc_name);
-            if (!dm_.LoadTableAndActivate(user_cow_name, table)) {
+            if (!dm_.LoadTableAndActivate(snapshot, table)) {
                 LOG(ERROR) << "Unable to swap tables for " << misc_name;
                 continue;
             }
@@ -2148,7 +2116,7 @@ bool SnapshotManager::PerformInitTransition(InitTransition transition,
 
         CHECK(base_sectors <= target.spec.length);
         std::optional<std::string> snapshot_device_name_;
-        if (UpdateUsesUblk()) {
+        if (UpdateUsesUblk(lock.get())) {
             snapshot_device_name_ = GetVerifiedUblkPath(misc_name);
             if (!snapshot_device_name_.has_value()) {
                 return false;
@@ -2157,12 +2125,12 @@ bool SnapshotManager::PerformInitTransition(InitTransition transition,
         if (!snapuserd_client_->AttachDmUser(misc_name)) {
             // This error is unrecoverable. We cannot proceed because reads to
             // the underlying device will fail.
-            LOG(FATAL) << "Could not initialize snapuserd for " << user_cow_name;
+            LOG(FATAL) << "Could not initialize snapuserd for " << snapshot;
             return false;
         }
         // Now do special handling if we are using ublk device by moving the dm-linear
         // target to the new snapshot device
-        if (UpdateUsesUblk()) {
+        if (UpdateUsesUblk(lock.get())) {
             if (!EnsureDmLinearOverUblk(misc_name, snapshot_device_name_, base_sectors, 500ms)) {
                 return false;
             }
@@ -2871,7 +2839,7 @@ bool SnapshotManager::MapPartitionWithSnapshot(LockedFile* lock,
             return false;
         }
 
-        auto name = GetSnapshotCowName(params.GetPartitionName(), GetSnapshotDriver(lock));
+        auto name = params.GetPartitionName();
 
         std::string new_cow_device;
         if (!MapUserspaceCow(lock, name, cow_path, source_device_path, base_path, remaining_time,
@@ -4583,39 +4551,35 @@ bool SnapshotManager::DetachFirstStageSnapuserdForSelinux() {
     size_t num_cows = 0;
     size_t ok_cows = 0;
     for (const auto& snapshot : snapshots) {
-        std::string user_cow_name = GetSnapshotCowName(snapshot, GetSnapshotDriver(lock.get()));
-
-        if (dm_.GetState(user_cow_name) == DmDeviceState::INVALID) {
+        if (dm_.GetState(snapshot) == DmDeviceState::INVALID) {
             continue;
         }
 
         DeviceMapper::TargetInfo target;
-        if (!GetSingleTarget(user_cow_name, TableQuery::Table, &target)) {
+        if (!GetSingleTarget(snapshot, TableQuery::Table, &target)) {
             continue;
         }
 
         auto target_type = DeviceMapper::GetTargetType(target.spec);
-        if (target_type != "user" &&
-            !(target_type == "linear" && IsParentUblkDevice(user_cow_name))) {
-            LOG(ERROR) << "Unexpected target type for " << user_cow_name << ": " << target_type;
+        if (target_type != "user" && !(target_type == "linear" && IsParentUblkDevice(snapshot))) {
+            LOG(ERROR) << "Unexpected target type for " << snapshot << ": " << target_type;
             continue;
         }
 
         num_cows++;
-        auto misc_name = user_cow_name;
 
-        if (!UpdateUsesUblk()) {
+        if (!UpdateUsesUblk(lock.get())) {
             DmTable table;
-            table.Emplace<DmTargetUser>(0, target.spec.length, misc_name);
-            if (!dm_.LoadTableAndActivate(user_cow_name, table)) {
-                LOG(ERROR) << "Unable to swap tables for " << misc_name;
+            table.Emplace<DmTargetUser>(0, target.spec.length, snapshot);
+            if (!dm_.LoadTableAndActivate(snapshot, table)) {
+                LOG(ERROR) << "Unable to swap tables for " << snapshot;
                 continue;
             }
 
             // Wait for ueventd to acknowledge and create the control device node.
-            std::string control_device = "/dev/dm-user/" + misc_name;
+            std::string control_device = "/dev/dm-user/" + snapshot;
             if (!WaitForDevice(control_device, 10s)) {
-                LOG(ERROR) << "dm-user control device no found:  " << misc_name;
+                LOG(ERROR) << "dm-user control device no found:  " << snapshot;
                 continue;
             }
 

@@ -1847,7 +1847,7 @@ TEST_F(SnapshotUpdateTest, DisableUblkViaManifest) {
         // verify SnapshotUpdateStatus has ublk disabled
         ASSERT_FALSE(status.ublk_snapshots_enabled());
         // verify SnapshotManager also sees ublk disabled
-        ASSERT_FALSE(sm->UpdateUsesUblk());
+        ASSERT_FALSE(sm->UpdateUsesUblk(local_lock.get()));
     }
 }
 
@@ -2675,7 +2675,7 @@ TEST_F(SnapshotUpdateTest, MergeRespectsSourceUblkDisabled) {
         ASSERT_TRUE(AcquireLock());
         auto local_lock = std::move(lock_);
         auto status = sm->ReadSnapshotUpdateStatus(local_lock.get());
-        ASSERT_FALSE(sm->UpdateUsesUblk());
+        ASSERT_FALSE(sm->UpdateUsesUblk(local_lock.get()));
     }
 
     ASSERT_TRUE(WriteSnapshots());
