@@ -484,6 +484,30 @@ Return SnapshotManager::CreateCowImage(LockedFile* lock, const std::string& name
     return Return(images_->CreateBackingImage(cow_image_name, status.cow_file_size(), cow_flags));
 }
 
+Return SnapshotManager::CreateCowImageWithTimeout(LockedFile* lock, const std::string& name) {
+    auto ret = CreateCowImage(lock, name);
+    if (ret.is_ok() || ret.error_code() != Return::ErrorCode::NO_SPACE) {
+        return ret;
+    }
+
+    LOG(WARNING) << "CreateCowImage failed with NO_SPACE, trying to clean up ramdumps...";
+
+    android::base::SetProperty("ota.need_space_cleanup", "true");
+
+    auto now = std::chrono::steady_clock::now();
+    auto deadline = now + 30s;
+    while (now < deadline) {
+        auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+        if (android::base::WaitForProperty("ota.need_space_cleanup", "false", remaining)) {
+            LOG(INFO) << "Ramdump cleanup completed, retrying CreateCowImage...";
+            return CreateCowImage(lock, name);
+        }
+        now = std::chrono::steady_clock::now();
+    }
+    LOG(ERROR) << "Timed out waiting for ramdump cleanup!";
+    return Return::Error();
+}
+
 static std::optional<std::string> GetUblkControlDevicePath(const std::string& ublkb_path) {
     if (!android::base::StartsWith(ublkb_path, "/dev/block/ublkb")) {
         return std::nullopt;
@@ -3831,7 +3855,7 @@ Return SnapshotManager::CreateUpdateSnapshotsInternal(
     for (auto&& [name, snapshot_status] : *all_snapshot_status) {
         // Create the backing COW image if necessary.
         if (snapshot_status.cow_file_size() > 0) {
-            auto ret = CreateCowImage(lock, name);
+            auto ret = CreateCowImageWithTimeout(lock, name);
             if (!ret.is_ok()) {
                 LOG(ERROR) << "CreateCowImage failed: " << ret.string();
                 return AddRequiredSpace(ret, *all_snapshot_status);

@@ -513,6 +513,7 @@ class SnapshotManager final : public ISnapshotManager {
     // |name| should be the base partition name (e.g. "system_a"). Create the
     // backing COW image using the size previously passed to CreateSnapshot().
     Return CreateCowImage(LockedFile* lock, const std::string& name);
+    Return CreateCowImageWithTimeout(LockedFile* lock, const std::string& name);
 
     bool MapUserspaceCowDmUser(const std::string& name, const std::string& misc_name,
                                const std::string& cow_file, const std::string& base_device,
