@@ -51,7 +51,11 @@ TEST(SuperImageTool, Layout) {
     ASSERT_FALSE(metadata_blob->empty());
     metadata_blob->resize(4_KiB, '\0');
 
-    auto extents = tool.GetImageLayout();
+    auto device_extents = tool.GetImageLayout();
+    ASSERT_FALSE(device_extents.empty());
+    auto iter = device_extents.find("super");
+    ASSERT_NE(iter, device_extents.end());
+    auto& extents = iter->second;
     ASSERT_EQ(extents.size(), 12);
     EXPECT_EQ(extents[0], SuperImageExtent(0, 4096, SuperImageExtent::Type::ZERO));
     EXPECT_EQ(extents[1], SuperImageExtent(4096, geometry_blob));
@@ -81,7 +85,7 @@ TEST(SuperImageTool, NoWritablePartitions) {
     ASSERT_FALSE(tool.Open(*metadata.get()));
 }
 
-TEST(SuperImageTool, NoRetrofit) {
+TEST(SuperImageTool, AllowsMultipleBlockDevices) {
     auto builder = MetadataBuilder::New(4_MiB, 8_KiB, 2);
     ASSERT_NE(builder, nullptr);
 
@@ -95,7 +99,7 @@ TEST(SuperImageTool, NoRetrofit) {
     metadata->block_devices.emplace_back(metadata->block_devices[0]);
 
     SuperLayoutBuilder tool;
-    ASSERT_FALSE(tool.Open(*metadata.get()));
+    ASSERT_TRUE(tool.Open(*metadata.get()));
 }
 
 TEST(SuperImageTool, NoFixedPartitions) {

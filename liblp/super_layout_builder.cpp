@@ -61,11 +61,6 @@ bool SuperLayoutBuilder::Open(const LpMetadata& metadata) {
         // should never be true of super_empty.img.
         return false;
     }
-    if (metadata.block_devices.size() != 1) {
-        LOG(ERROR) << "Only one 'super' is supported";
-        return false;
-    }
-
     builder_ = MetadataBuilder::New(metadata);
     return !!builder_;
 }
@@ -111,21 +106,23 @@ static bool AddGapExtents(std::vector<SuperImageExtent>* extents, SuperImageExte
     return true;
 }
 
-std::vector<SuperImageExtent> SuperLayoutBuilder::GetImageLayout() {
+std::map<std::string, std::vector<SuperImageExtent>> SuperLayoutBuilder::GetImageLayout() {
     auto metadata = builder_->Export();
     if (!metadata) {
         return {};
     }
 
-    std::vector<SuperImageExtent> extents;
+    std::map<std::string, std::vector<SuperImageExtent>> device_extents;
+    std::string main_device_name = GetBlockDevicePartitionName(metadata->block_devices[0]);
+    std::vector<SuperImageExtent>& main_extents = device_extents[main_device_name];
 
     // Write the primary and backup copies of geometry.
     std::string geometry_bytes = SerializeGeometry(metadata->geometry);
     auto blob = std::make_shared<std::string>(std::move(geometry_bytes));
 
-    extents.emplace_back(0, GetPrimaryGeometryOffset(), SuperImageExtent::Type::ZERO);
-    extents.emplace_back(GetPrimaryGeometryOffset(), blob);
-    extents.emplace_back(GetBackupGeometryOffset(), blob);
+    main_extents.emplace_back(0, GetPrimaryGeometryOffset(), SuperImageExtent::Type::ZERO);
+    main_extents.emplace_back(GetPrimaryGeometryOffset(), blob);
+    main_extents.emplace_back(GetBackupGeometryOffset(), blob);
 
     // Write the primary and backup copies of each metadata slot. When flashing,
     // all metadata copies are the same, even for different slots.
@@ -158,8 +155,8 @@ std::vector<SuperImageExtent> SuperLayoutBuilder::GetImageLayout() {
     for (uint32_t i = 0; i < metadata->geometry.metadata_slot_count; i++) {
         int64_t metadata_primary = GetPrimaryMetadataOffset(metadata->geometry, i);
         int64_t metadata_backup = GetBackupMetadataOffset(metadata->geometry, i);
-        extents.emplace_back(metadata_primary, blob);
-        extents.emplace_back(metadata_backup, blob);
+        main_extents.emplace_back(metadata_primary, blob);
+        main_extents.emplace_back(metadata_backup, blob);
     }
 
     // Add extents for each partition.
@@ -189,16 +186,22 @@ std::vector<SuperImageExtent> SuperLayoutBuilder::GetImageLayout() {
 
             uint64_t size = e.num_sectors * LP_SECTOR_SIZE;
             uint64_t super_offset = e.target_data * LP_SECTOR_SIZE;
-            extents.emplace_back(super_offset, size, image_name, image_offset);
+
+            std::string device_name =
+                GetBlockDevicePartitionName(metadata->block_devices[e.target_source]);
+            device_extents[device_name].emplace_back(super_offset, size, image_name, image_offset);
 
             image_offset += size;
         }
     }
 
-    if (!AddGapExtents(&extents, SuperImageExtent::Type::DONTCARE)) {
-        return {};
+    for (auto& [name, extents] : device_extents) {
+        if (!AddGapExtents(&extents, SuperImageExtent::Type::DONTCARE)) {
+            return {};
+        }
     }
-    return extents;
+
+    return device_extents;
 }
 
 bool SuperImageExtent::operator==(const SuperImageExtent& other) const {

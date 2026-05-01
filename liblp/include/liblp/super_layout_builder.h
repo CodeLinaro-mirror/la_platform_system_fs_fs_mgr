@@ -17,6 +17,7 @@
 
 #include <stdint.h>
 
+#include <map>
 #include <memory>
 #include <ostream>
 #include <string>
@@ -86,9 +87,9 @@ class SuperLayoutBuilder final {
     bool AddPartition(const std::string& partition_name, const std::string& image_name,
                       uint64_t partition_size);
 
-    // Return the list of extents describing the super image. If this list is
-    // empty, then there was an unrecoverable error in building the list.
-    std::vector<SuperImageExtent> GetImageLayout();
+    // Return the list of extents describing the super image, grouped by block device.
+    // If this map is empty, then there was an unrecoverable error in building the list.
+    std::map<std::string, std::vector<SuperImageExtent>> GetImageLayout();
 
     // Return the current metadata.
     std::unique_ptr<LpMetadata> Export() const { return builder_->Export(); }
