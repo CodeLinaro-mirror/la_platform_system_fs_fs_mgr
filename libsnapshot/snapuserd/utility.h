@@ -14,11 +14,44 @@
 
 #pragma once
 
+#include <algorithm>
+#include <flat_map>
 #include <initializer_list>
+#include <numeric>
+#include <ranges>
 #include <string_view>
+#include <vector>
 
 namespace android {
 namespace snapshot {
+
+template <typename Key, typename Value>
+[[nodiscard]] std::flat_map<Key, Value> BuildAndDedupFlatMapInputs(std::vector<Key>& keys,
+                                                                   std::vector<Value>& values) {
+    std::vector<size_t> indices(keys.size());
+    std::iota(indices.begin(), indices.end(), 0);
+    auto zv = std::ranges::views::zip(keys, values, indices);
+    std::ranges::sort(zv, [](const auto& a, const auto& b) {
+        if (std::get<0>(a) != std::get<0>(b)) {
+            return std::get<0>(a) < std::get<0>(b);
+        }
+        return std::get<2>(a) > std::get<2>(b);
+    });
+
+    auto dup_start = std::ranges::unique(zv, [](const auto& a, const auto& b) {
+                         return std::get<0>(a) == std::get<0>(b);
+                     }).begin();
+    auto dist = std::ranges::distance(zv.begin(), dup_start);
+    keys.erase(keys.begin() + dist, keys.end());
+    values.erase(values.begin() + dist, values.end());
+
+    keys.shrink_to_fit();
+    values.shrink_to_fit();
+    std::flat_map<Key, Value> result;
+    result.replace(std::move(keys), std::move(values));
+    return result;
+}
+
 bool SetThreadPriority(int priority);
 bool SetProfiles(std::initializer_list<std::string_view> profiles);
 bool KernelSupportsIoUring();

@@ -24,6 +24,7 @@
 
 #include <condition_variable>
 #include <cstring>
+#include <flat_map>
 #include <iostream>
 #include <mutex>
 #include <ostream>
@@ -184,13 +185,7 @@ class SnapshotHandler : public std::enable_shared_from_this<SnapshotHandler> {
     MERGE_GROUP_STATE ProcessMergingBlock(uint64_t new_block, int ra_index, void* buffer);
     void SetReconstructedFromCow(uint64_t block);
 
-    std::optional<int> FindRaIndex(uint64_t block) const {
-        auto it = block_to_ra_index_.find(block);
-        if (it == block_to_ra_index_.end()) {
-            return std::nullopt;
-        }
-        return it->second;
-    }
+    std::optional<int> FindRaIndex(uint64_t block) const;
 
     bool IsIouringSupported();
     bool CheckPartitionVerification();
@@ -242,7 +237,8 @@ class SnapshotHandler : public std::enable_shared_from_this<SnapshotHandler> {
     std::unordered_map<uint64_t, void*> read_ahead_buffer_map_;
 
     // user-space-merging
-    std::unordered_map<uint64_t, int> block_to_ra_index_;
+    std::flat_map<uint64_t, int> block_to_ra_index_;
+    std::unordered_map<uint64_t, int> block_to_ra_index_legacy_;
 
     // Merge Block state
     std::vector<std::unique_ptr<MergeGroupState>> merge_blk_state_;
