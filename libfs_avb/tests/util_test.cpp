@@ -35,6 +35,8 @@ using android::fs_mgr::ListFiles;
 using android::fs_mgr::NibbleValue;
 using android::fs_mgr::WaitForFile;
 
+using namespace std::chrono_literals;
+
 namespace fs_avb_host_test {
 
 TEST(BasicUtilTest, NibbleValue09) {

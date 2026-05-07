@@ -78,8 +78,6 @@
 
 #define DM_BUF_SIZE          4096
 
-using namespace std::chrono_literals;
-
 bool fs_mgr_is_device_unlocked();
 
 bool fs_mgr_filesystem_available(const std::string& filesystem);

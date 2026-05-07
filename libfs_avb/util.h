@@ -41,8 +41,6 @@ using android::base::Result;
 
 extern bool fs_mgr_get_boot_config(const std::string& key, std::string* out_val);
 
-using namespace std::chrono_literals;
-
 namespace android {
 namespace fs_mgr {
 

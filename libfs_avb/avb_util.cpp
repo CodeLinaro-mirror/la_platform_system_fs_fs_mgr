@@ -98,6 +98,8 @@ bool ConstructVerityTable(const FsAvbHashtreeDescriptor& hashtree_desc,
 
 bool HashtreeDmVeritySetup(FstabEntry* fstab_entry, const FsAvbHashtreeDescriptor& hashtree_desc,
                            bool wait_for_verity_dev) {
+    using namespace std::chrono_literals;
+
     android::dm::DmTable table;
     if (!ConstructVerityTable(hashtree_desc, fstab_entry->blk_device, &table) || !table.valid()) {
         LERROR << "Failed to construct verity table.";
@@ -489,6 +491,8 @@ std::unique_ptr<VBMetaData> LoadAndVerifyVbmetaByPath(
         const std::string& expected_public_key_blob, bool allow_verification_error,
         bool rollback_protection, bool is_chained_vbmeta, std::string* out_public_key_data,
         bool* out_verification_disabled, VBMetaVerifyResult* out_verify_result) {
+    using namespace std::chrono_literals;
+
     if (out_verify_result) {
         *out_verify_result = VBMetaVerifyResult::kError;
     }

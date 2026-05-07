@@ -89,6 +89,8 @@ std::string BytesToHex(const uint8_t* bytes, size_t bytes_len) {
 // TODO: remove duplicate code with fs_mgr_wait_for_file
 bool WaitForFile(const std::string& filename, const std::chrono::milliseconds relative_timeout,
                  FileWaitMode file_wait_mode) {
+    using namespace std::chrono_literals;
+
     auto start_time = std::chrono::steady_clock::now();
 
     while (true) {

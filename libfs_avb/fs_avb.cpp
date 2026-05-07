@@ -566,6 +566,8 @@ AvbHashtreeResult AvbHandle::SetUpAvbHashtree(FstabEntry* fstab_entry, bool wait
 }
 
 bool AvbHandle::TearDownAvbHashtree(FstabEntry* fstab_entry, bool wait) {
+    using namespace std::chrono_literals;
+
     if (!fstab_entry) {
         return false;
     }

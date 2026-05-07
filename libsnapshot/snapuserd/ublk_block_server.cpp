@@ -114,6 +114,8 @@ UblkDeviceInfo::UblkDeviceInfo(const std::string& name, uint64_t num_sectors, in
 }
 
 bool UblkDeviceInfo::InitDev() {
+    using namespace std::chrono_literals;
+
     LOG(INFO) << "UblkDeviceInfo::InitDev() one-time initialization started for" << name_;
     if (uevent_helper_) {
         uevent_helper_(GetUblockCtrDeviceName());
@@ -330,6 +332,8 @@ bool UblkDeviceInfo::WaitForDevReady() {
 }
 
 bool UblkDeviceManager::CreateDmLinearDevice(UblkDeviceInfo& device_info) {
+    using namespace std::chrono_literals;
+
     dm::DmTable table;
     table.Emplace<dm::DmTargetLinear>(0, device_info.GetNumSectors(),
                                       device_info.GetUblockDeviceName(), 0);
