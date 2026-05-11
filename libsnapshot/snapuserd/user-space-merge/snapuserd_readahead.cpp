@@ -823,28 +823,27 @@ bool ReadAhead::RunThread() {
 
     SNAP_LOG(INFO) << "ReadAhead processing: " << thread_name;
 
-    bool set_profiles = false;
-    // having bools store these values will help up avoid unnecessary GetProperty() calls which is
+    // having bools cache these values will help up avoid unnecessary GetProperty() calls which is
     // important as this loop is very busy
-    bool should_set_profiles =
-            android::base::GetBoolProperty("ro.virtual_ab.set_task_profiles", false);
     bool finished_boot = false;
+    bool checked_profiles = false;
     while (!RAIterDone()) {
         if (!ReadAheadIOStart()) {
             break;
         }
-
         if (!finished_boot &&
             !(finished_boot = android::base::GetBoolProperty("sys.boot_completed", false))) {
             continue;
         }
 
-        if (should_set_profiles && !set_profiles) {
-            if (!SetProfiles({"CPUSET_SP_BACKGROUND"})) {
-                SNAP_LOG(ERROR) << "Failed to assign task profile to readahead thread: "
-                                << thread_name;
+        if (!checked_profiles) {
+            checked_profiles = true;
+            if (android::base::GetBoolProperty("ro.virtual_ab.set_task_profiles", false)) {
+                if (!SetProfiles({"CPUSET_SP_BACKGROUND"})) {
+                    SNAP_LOG(ERROR)
+                            << "Failed to assign task profile to readahead thread: " << thread_name;
+                }
             }
-            set_profiles = true;
         }
     }
 
