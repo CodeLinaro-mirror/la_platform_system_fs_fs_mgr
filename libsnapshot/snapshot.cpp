@@ -4685,12 +4685,17 @@ SnapshotMergeReport SnapshotManager::ReadMergeReport(LockedFile* lock) {
 
     SnapshotMergeReport report;
     std::string contents;
-    if (!android::base::ReadFileToString(GetMergeReportFilePath(), &contents)) {
-        PLOG(ERROR) << "Read merge_stats file failed";
+    auto path = GetMergeReportFilePath();
+    if (!android::base::ReadFileToString(path, &contents)) {
+        if (errno == ENOENT) {
+            LOG(INFO) << "merge_stats file does not exist: " << path;
+        } else {
+            PLOG(ERROR) << "Read merge_stats file failed: " << path;
+        }
         return {};
     }
     if (!report.ParseFromString(contents)) {
-        LOG(ERROR) << "Unable to parse merge_stats file";
+        LOG(ERROR) << "Unable to parse merge_stats file: " << path;
         return {};
     }
     return report;
