@@ -136,7 +136,6 @@ bool GetXorCompressionEnabledProperty();
 bool GetODirectEnabledProperty();
 bool GetSkipVerificationProperty();
 bool GetUblkEnabledProperty();
-bool CanUseUserspaceSnapshots();
 bool GetDebugFlag(const std::string& flag);
 std::optional<int> GetDebugFlagInt(const std::string& flag);
 // Swap the suffix of a partition name.

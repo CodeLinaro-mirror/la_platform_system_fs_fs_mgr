@@ -211,10 +211,6 @@ bool GetLegacyCompressionEnabledProperty() {
     return fetcher->GetBoolProperty("ro.virtual_ab.compression.enabled", false);
 }
 
-bool CanUseUserspaceSnapshots() {
-    return true;
-}
-
 bool GetIouringEnabledProperty() {
     auto fetcher = IPropertyFetcher::GetInstance();
     return fetcher->GetBoolProperty("ro.virtual_ab.io_uring.enabled", false);

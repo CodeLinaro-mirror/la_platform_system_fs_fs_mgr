@@ -84,14 +84,6 @@ bool KernelSupportsCompressedSnapshots() {
     return dm.GetTargetByName("user", nullptr);
 }
 
-bool CanUseUserspaceSnapshots() {
-    if (!KernelSupportsCompressedSnapshots()) {
-        LOG(ERROR) << "Userspace snapshots requested, but no kernel support is available.";
-        return false;
-    }
-    return true;
-}
-
 bool InitializeUringForMerge(struct io_uring* ring, int queue_depth) {
     bool is_taskwrk_supported = KernelSupportsDeferTask();
     struct io_uring_params params = {};

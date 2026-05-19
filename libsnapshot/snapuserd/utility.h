@@ -58,7 +58,6 @@ bool KernelSupportsIoUring();
 bool KernelSupportsDeferTask();
 
 bool KernelSupportsCompressedSnapshots();
-bool CanUseUserspaceSnapshots();
 
 bool InitializeUringForMerge(struct io_uring* ring, int queue_depth);
 
