@@ -4172,6 +4172,18 @@ std::unique_ptr<AutoDevice> SnapshotManager::EnsureMetadataMounted() {
     auto ret = AutoUnmountDevice::New(device_->GetMetadataDir());
     if (ret == nullptr) return nullptr;
 
+    // Ensure metadata directory exists. Otherwise, fail gracefully.
+    std::error_code ec;
+    if (!std::filesystem::exists(metadata_dir_, ec)) {
+        if (ec) {
+            LOG(ERROR) << "Failed to check existence of " << metadata_dir_ << ": " << ec.message();
+        } else {
+            LOG(INFO) << "Metadata directory does not exist: " << metadata_dir_
+                       << ", assuming no OTA pending.";
+        }
+        return nullptr;
+    }
+
     // In rescue mode, it is possible to erase and format metadata, but /metadata/ota is not
     // created to execute snapshot updates. Hence, subsequent calls is likely to fail because
     // Lock*() fails. By failing early and returning nullptr here, update_engine_sideload can
