@@ -150,4 +150,9 @@ bool SnapshotManagerStub::WriteMergeReport(const SnapshotMergeReport&) {
     return false;
 }
 
+bool SnapshotManagerStub::DeleteMergeReport() {
+    LOG(ERROR) << __FUNCTION__ << " should never be called.";
+    return false;
+}
+
 }  // namespace android::snapshot

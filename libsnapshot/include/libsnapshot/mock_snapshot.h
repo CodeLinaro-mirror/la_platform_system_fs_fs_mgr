@@ -60,6 +60,7 @@ class MockSnapshotManager : public ISnapshotManager {
     MOCK_METHOD(bool, IsCancelUpdateSafe, (), (override));
     MOCK_METHOD(SnapshotMergeReport, ReadMergeReport, (), (override));
     MOCK_METHOD(bool, WriteMergeReport, (const SnapshotMergeReport&), (override));
+    MOCK_METHOD(bool, DeleteMergeReport, (), (override));
 };
 
 }  // namespace android::snapshot

@@ -57,6 +57,7 @@ class SnapshotManagerStub : public ISnapshotManager {
     bool IsCancelUpdateSafe() override;
     SnapshotMergeReport ReadMergeReport() override;
     bool WriteMergeReport(const SnapshotMergeReport& report) override;
+    bool DeleteMergeReport() override;
 };
 
 }  // namespace android::snapshot

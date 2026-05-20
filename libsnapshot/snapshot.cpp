@@ -4680,6 +4680,13 @@ bool SnapshotManager::WriteMergeReport(const SnapshotMergeReport& report) {
     return WriteMergeReport(lock.get(), report);
 }
 
+bool SnapshotManager::DeleteMergeReport() {
+    auto lock = LockExclusive();
+    if (!lock) return false;
+
+    return RemoveFileIfExists(GetMergeReportFilePath());
+}
+
 SnapshotMergeReport SnapshotManager::ReadMergeReport(LockedFile* lock) {
     CHECK(lock);
 
