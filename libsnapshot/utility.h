@@ -130,7 +130,6 @@ void AppendExtent(google::protobuf::RepeatedPtrField<chromeos_update_engine::Ext
 // Wrapper around android::base::RemoveFileIfExists that includes logging.
 bool RemoveFileIfExists(const std::string& path);
 
-bool GetLegacyCompressionEnabledProperty();
 bool GetIouringEnabledProperty();
 bool GetXorCompressionEnabledProperty();
 bool GetODirectEnabledProperty();

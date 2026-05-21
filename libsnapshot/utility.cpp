@@ -206,11 +206,6 @@ void AppendExtent(RepeatedPtrField<chromeos_update_engine::Extent>* extents, uin
     new_extent->set_num_blocks(num_blocks);
 }
 
-bool GetLegacyCompressionEnabledProperty() {
-    auto fetcher = IPropertyFetcher::GetInstance();
-    return fetcher->GetBoolProperty("ro.virtual_ab.compression.enabled", false);
-}
-
 bool GetIouringEnabledProperty() {
     auto fetcher = IPropertyFetcher::GetInstance();
     return fetcher->GetBoolProperty("ro.virtual_ab.io_uring.enabled", false);

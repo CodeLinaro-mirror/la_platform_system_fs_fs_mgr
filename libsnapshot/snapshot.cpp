@@ -3524,32 +3524,15 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
 
     const auto& dap_metadata = manifest.dynamic_partition_metadata();
 
-    // Deduce supported features.
-    bool userspace_snapshots = true;
-    bool legacy_compression = GetLegacyCompressionEnabledProperty();
-
     if (!dap_metadata.vabc_enabled()) {
-        LOG(INFO) << "Userspace snapshots disabled: not enabled metadata";
-        if (legacy_compression) {
-            LOG(INFO) << "Compression disabled: not enabled metadata";
-        }
-        userspace_snapshots = false;
-        legacy_compression = false;
-    }
-
-    if (legacy_compression || userspace_snapshots) {
-        if (dap_metadata.cow_version() < kMinCowVersion ||
-            dap_metadata.cow_version() > kMaxCowVersion) {
-            LOG(ERROR) << "Manifest cow version is out of bounds (got: "
-                       << dap_metadata.cow_version() << ", min: " << kMinCowVersion
-                       << ", max: " << kMaxCowVersion << ")";
-            return Return::Error();
-        }
-    }
-
-    const bool using_snapuserd = userspace_snapshots || legacy_compression;
-    if (!using_snapuserd) {
         LOG(ERROR) << "Userspace snapshots are required";
+        return Return::Error();
+    }
+
+    if (dap_metadata.cow_version() < kMinCowVersion ||
+        dap_metadata.cow_version() > kMaxCowVersion) {
+        LOG(ERROR) << "Manifest cow version is out of bounds (got: " << dap_metadata.cow_version()
+                   << ", min: " << kMinCowVersion << ", max: " << kMaxCowVersion << ")";
         return Return::Error();
     }
     auto disable_ublk_through_manifest = false;
@@ -3562,19 +3545,16 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
     }
     std::string compression_algorithm;
     uint64_t compression_factor{};
-    if (using_snapuserd) {
-        compression_algorithm = dap_metadata.vabc_compression_param();
-        compression_factor = dap_metadata.compression_factor();
-        if (compression_algorithm.empty()) {
-            LOG(ERROR) << "Compression algorithm not set in dap metadata, defaulting to lz4.";
-            compression_algorithm = "lz4";
-        } else if (compression_algorithm == "gz") {
-            LOG(WARNING)
-                    << "Using deprecated gz compression algorithm. Please use lz4 or zstd instead";
-        }
-        LOG(INFO) << "using compression algorithm: " << compression_algorithm
-                  << ", max compressible block size: " << compression_factor;
+    compression_algorithm = dap_metadata.vabc_compression_param();
+    compression_factor = dap_metadata.compression_factor();
+    if (compression_algorithm.empty()) {
+        LOG(ERROR) << "Compression algorithm not set in dap metadata, defaulting to lz4.";
+        compression_algorithm = "lz4";
+    } else if (compression_algorithm == "gz") {
+        LOG(WARNING) << "Using deprecated gz compression algorithm. Please use lz4 or zstd instead";
     }
+    LOG(INFO) << "using compression algorithm: " << compression_algorithm
+              << ", max compressible block size: " << compression_factor;
     auto read_ahead_size =
             android::base::GetUintProperty<uint>("ro.virtual_ab.read_ahead_size", kReadAheadSizeKb);
     PartitionCowCreator cow_creator{
@@ -3585,7 +3565,7 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
             .current_suffix = current_suffix,
             .update = nullptr,
             .extra_extents = {},
-            .using_snapuserd = using_snapuserd,
+            .using_snapuserd = true,
             .compression_algorithm = compression_algorithm,
             .compression_factor = compression_factor,
             .read_ahead_size = read_ahead_size,
@@ -3631,62 +3611,56 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
     // so we can access original blocks in case they are moved around. We do
     // not want to rely on the old super metadata slot because we don't
     // guarantee its validity after the slot switch is successful.
-    if (using_snapuserd) {
-        auto metadata = current_metadata->Export();
-        if (!metadata) {
-            LOG(ERROR) << "Could not export current metadata";
-            return Return::Error();
-        }
+    auto metadata = current_metadata->Export();
+    if (!metadata) {
+        LOG(ERROR) << "Could not export current metadata";
+        return Return::Error();
+    }
 
-        auto path = GetOldPartitionMetadataPath();
-        if (!android::fs_mgr::WriteToImageFile(path, *metadata.get())) {
-            LOG(ERROR) << "Cannot write old metadata to " << path;
-            return Return::Error();
-        }
+    auto path = GetOldPartitionMetadataPath();
+    if (!android::fs_mgr::WriteToImageFile(path, *metadata.get())) {
+        LOG(ERROR) << "Cannot write old metadata to " << path;
+        return Return::Error();
     }
 
     SnapshotUpdateStatus status = ReadSnapshotUpdateStatus(lock.get());
     status.set_state(update_state);
-    status.set_using_snapuserd(using_snapuserd);
+    status.set_using_snapuserd(true);
 
-    if (userspace_snapshots) {
-        status.set_userspace_snapshots(true);
-        LOG(INFO) << "Virtual A/B using userspace snapshots";
+    status.set_userspace_snapshots(true);
+    LOG(INFO) << "Virtual A/B using userspace snapshots";
 
-        if (GetIouringEnabledProperty()) {
-            status.set_io_uring_enabled(true);
-            LOG(INFO) << "io_uring for snapshots enabled";
-        }
-        if (GetODirectEnabledProperty()) {
-            status.set_o_direct(true);
-            LOG(INFO) << "o_direct for source image enabled";
-        }
-        if (GetSkipVerificationProperty()) {
-            status.set_skip_verification(true);
-            LOG(INFO) << "skipping verification of images";
-        }
-
-        status.set_cow_op_merge_size(
-                android::base::GetUintProperty<uint32_t>("ro.virtual_ab.cow_op_merge_size", 0));
-        status.set_num_worker_threads(
-                android::base::GetUintProperty<uint32_t>("ro.virtual_ab.num_worker_threads", 0));
-        status.set_verify_block_size(
-                android::base::GetUintProperty<uint32_t>("ro.virtual_ab.verify_block_size", 0));
-        status.set_num_verification_threads(
-                android::base::GetUintProperty<uint32_t>("ro.virtual_ab.num_verify_threads", 0));
-        if (disable_ublk_through_manifest) {
-            status.set_ublk_snapshots_enabled(false);
-            WriteSnapuserdModeHint(kSnapuserdModeDmUser);
-        } else {
-            status.set_ublk_snapshots_enabled(IsUblkEnabled());
-        }
-        is_snapshot_ublk_.emplace(status.ublk_snapshots_enabled());
-        LOG(INFO) << "Using ublk snapshots: " << status.ublk_snapshots_enabled();
-    } else if (legacy_compression) {
-        LOG(INFO) << "Virtual A/B using legacy snapuserd";
+    if (GetIouringEnabledProperty()) {
+        status.set_io_uring_enabled(true);
+        LOG(INFO) << "io_uring for snapshots enabled";
+    }
+    if (GetODirectEnabledProperty()) {
+        status.set_o_direct(true);
+        LOG(INFO) << "o_direct for source image enabled";
+    }
+    if (GetSkipVerificationProperty()) {
+        status.set_skip_verification(true);
+        LOG(INFO) << "skipping verification of images";
     }
 
-    if (!device()->IsTestDevice() && using_snapuserd) {
+    status.set_cow_op_merge_size(
+            android::base::GetUintProperty<uint32_t>("ro.virtual_ab.cow_op_merge_size", 0));
+    status.set_num_worker_threads(
+            android::base::GetUintProperty<uint32_t>("ro.virtual_ab.num_worker_threads", 0));
+    status.set_verify_block_size(
+            android::base::GetUintProperty<uint32_t>("ro.virtual_ab.verify_block_size", 0));
+    status.set_num_verification_threads(
+            android::base::GetUintProperty<uint32_t>("ro.virtual_ab.num_verify_threads", 0));
+    if (disable_ublk_through_manifest) {
+        status.set_ublk_snapshots_enabled(false);
+        WriteSnapuserdModeHint(kSnapuserdModeDmUser);
+    } else {
+        status.set_ublk_snapshots_enabled(IsUblkEnabled());
+    }
+    is_snapshot_ublk_.emplace(status.ublk_snapshots_enabled());
+    LOG(INFO) << "Using ublk snapshots: " << status.ublk_snapshots_enabled();
+
+    if (!device()->IsTestDevice()) {
         // Terminate stale daemon if any
         std::unique_ptr<SnapuserdClient> snapuserd_client = std::move(snapuserd_client_);
         if (!snapuserd_client) {
