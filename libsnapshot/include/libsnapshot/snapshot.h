@@ -297,6 +297,7 @@ class ISnapshotManager {
     // Interact with the merge_stats file.
     virtual SnapshotMergeReport ReadMergeReport() = 0;
     virtual bool WriteMergeReport(const SnapshotMergeReport& report) = 0;
+    virtual bool DeleteMergeReport() = 0;
 };
 
 class SnapshotManager final : public ISnapshotManager {
@@ -382,6 +383,7 @@ class SnapshotManager final : public ISnapshotManager {
     bool IsCancelUpdateSafe() override;
     SnapshotMergeReport ReadMergeReport() override;
     bool WriteMergeReport(const SnapshotMergeReport& report) override;
+    bool DeleteMergeReport() override;
 
     // We can't use WaitForFile during first-stage init, because ueventd is not
     // running and therefore will not automatically create symlinks. Instead,
