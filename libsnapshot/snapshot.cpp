@@ -3524,20 +3524,14 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
 
     const auto& dap_metadata = manifest.dynamic_partition_metadata();
 
-    std::string vabc_disable_reason;
-    if (!dap_metadata.vabc_enabled()) {
-        vabc_disable_reason = "not enabled metadata";
-    }
     // Deduce supported features.
     bool userspace_snapshots = true;
     bool legacy_compression = GetLegacyCompressionEnabledProperty();
 
-    if (!vabc_disable_reason.empty()) {
-        if (userspace_snapshots) {
-            LOG(INFO) << "Userspace snapshots disabled: " << vabc_disable_reason;
-        }
+    if (!dap_metadata.vabc_enabled()) {
+        LOG(INFO) << "Userspace snapshots disabled: not enabled metadata";
         if (legacy_compression) {
-            LOG(INFO) << "Compression disabled: " << vabc_disable_reason;
+            LOG(INFO) << "Compression disabled: not enabled metadata";
         }
         userspace_snapshots = false;
         legacy_compression = false;
