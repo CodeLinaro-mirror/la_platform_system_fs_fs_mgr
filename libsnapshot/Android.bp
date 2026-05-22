@@ -471,7 +471,6 @@ cc_binary {
         "libavb",
         "libext2_uuid",
         "libfs_avb",
-        "libcrypto",
         "libprotobuf-cpp-lite",
     ],
     shared_libs: [
