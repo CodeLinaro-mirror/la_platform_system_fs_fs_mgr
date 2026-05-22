@@ -355,7 +355,7 @@ TEST(fs_mgr, ReadFstabFromFile_MountOptions) {
 source /            ext4    ro,barrier=1                    wait,avb
 source /metadata    ext4    noatime,nosuid,nodev,discard    wait,formattable
 
-source /data        f2fs    noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier    latemount,wait,check,fileencryption=ice,keydirectory=/metadata/vold/metadata_encryption,quota,formattable,sysfs_path=/sys/devices/platform/soc/1d84000.ufshc,reservedsize=128M
+source /data        f2fs    noatime,nosuid,nodev,discard,reserve_root=32768,reserve_node=10000,resgid=1065,fsync_mode=nobarrier    latemount,wait,check,fileencryption=ice,keydirectory=/metadata/vold/metadata_encryption,quota,formattable,sysfs_path=/sys/devices/platform/soc/1d84000.ufshc,reservedsize=128M
 
 source /misc        emmc    defaults                        defaults
 
@@ -387,7 +387,7 @@ source none5        swap    rw                              zramsize=1073741824,
     entry = GetEntryForMountPoint(&fstab, "/data");
     ASSERT_NE(nullptr, entry);
     EXPECT_EQ(static_cast<unsigned long>(MS_NOATIME | MS_NOSUID | MS_NODEV), entry->flags);
-    EXPECT_EQ("discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier", entry->fs_options);
+    EXPECT_EQ("discard,reserve_root=32768,reserve_node=10000,resgid=1065,fsync_mode=nobarrier", entry->fs_options);
 
     entry = GetEntryForMountPoint(&fstab, "/misc");
     ASSERT_NE(nullptr, entry);
@@ -838,6 +838,37 @@ source none3       swap   defaults      reservedsize=2m
     EXPECT_TRUE(CompareFlags(flags, entry->fs_mgr_flags));
     EXPECT_EQ(2 * 1024 * 1024, entry->reserved_size);
 }
+
+TEST(fs_mgr, ReadFstabFromFile_FsMgrOptions_NodeReservedSize) {
+    TemporaryFile tf;
+    ASSERT_TRUE(tf.fd != -1);
+    std::string fstab_contents = R"fs(
+source /data1        f2fs    reserve_root=32768,resgid=1065    defaults
+source /data2        f2fs    reserve_node=10000                defaults
+source /data3        f2fs    reserve_root=32768,reserve_node=10000    defaults
+)fs";
+    ASSERT_TRUE(android::base::WriteStringToFile(fstab_contents, tf.path));
+
+    Fstab fstab;
+    EXPECT_TRUE(ReadFstabFromFile(tf.path, &fstab));
+    ASSERT_LE(3U, fstab.size());
+
+    auto entry = GetEntryForMountPoint(&fstab, "/data1");
+    ASSERT_NE(nullptr, entry);
+    EXPECT_EQ("reserve_root=32768,resgid=1065", entry->fs_options);
+    EXPECT_EQ(32768LL << 12, entry->reserved_size);
+
+    entry = GetEntryForMountPoint(&fstab, "/data2");
+    ASSERT_NE(nullptr, entry);
+    EXPECT_EQ("reserve_node=10000", entry->fs_options);
+    EXPECT_EQ(10000LL << 12, entry->reserved_size);
+
+    entry = GetEntryForMountPoint(&fstab, "/data3");
+    ASSERT_NE(nullptr, entry);
+    EXPECT_EQ("reserve_root=32768,reserve_node=10000", entry->fs_options);
+    EXPECT_EQ((32768LL + 10000LL) << 12, entry->reserved_size);
+}
+
 
 TEST(fs_mgr, ReadFstabFromFile_FsMgrOptions_EraseBlk) {
     TemporaryFile tf;

@@ -48,6 +48,7 @@
 
 # fs_mgr flags that expect an argument
 "reserve_root="
+"reserve_node="
 "lowerdir="
 "encryptable="
 "voldmanaged="
