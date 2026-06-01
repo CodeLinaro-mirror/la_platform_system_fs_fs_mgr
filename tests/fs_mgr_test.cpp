@@ -156,6 +156,8 @@ key.empty.value =
 dessert.value = "ice, cream"
 dessert.list = "ice", "cream"
 ambiguous.list = ", ", ", "
+androidboot.force_normal_boot_unquoted = 1
+androidboot.force_normal_boot_nospace=1
 )";
 
 const std::vector<std::pair<std::string, std::string>> bootconfig_result_space = {
@@ -194,6 +196,8 @@ const std::vector<std::pair<std::string, std::string>> bootconfig_result_space =
         {"dessert.value", "ice, cream"},
         {"dessert.list", "ice,cream"},
         {"ambiguous.list", ", ,, "},
+        {"androidboot.force_normal_boot_unquoted", "1"},
+        {"androidboot.force_normal_boot_nospace", "1"},
 };
 
 bool CompareFlags(FstabEntry::FsMgrFlags& lhs, FstabEntry::FsMgrFlags& rhs) {
