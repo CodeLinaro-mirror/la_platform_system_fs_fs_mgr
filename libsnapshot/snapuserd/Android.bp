@@ -252,6 +252,9 @@ cc_defaults {
             static_libs: [
                 "libublksrv",
             ],
+            srcs: [
+                "testing/ublk_harness.cpp",
+            ],
         },
     },
     include_dirs: [
