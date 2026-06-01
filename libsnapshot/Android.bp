@@ -408,8 +408,8 @@ cc_test {
         min_shipping_api_level: 30,
     },
     data: [
-        "tools/testdata/cow_v2",
-        "tools/testdata/incompressible_block",
+        "testdata/cow_v2",
+        "testdata/incompressible_block",
     ],
     auto_gen_config: true,
     require_root: false,

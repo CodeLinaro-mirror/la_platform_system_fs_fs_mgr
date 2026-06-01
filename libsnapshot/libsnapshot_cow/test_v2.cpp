@@ -1393,7 +1393,7 @@ TEST_F(CowTest, InvalidMergeOrderTest) {
 }
 
 unique_fd OpenTestFile(const std::string& file, int flags) {
-    std::string path = "tools/testdata/" + file;
+    std::string path = "testdata/" + file;
 
     unique_fd fd(open(path.c_str(), flags));
     if (fd >= 0) {
