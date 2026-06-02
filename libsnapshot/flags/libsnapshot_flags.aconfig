@@ -11,15 +11,6 @@ flag {
 }
 
 flag {
-  name: "merge_worker_normal_priority"
-  is_exported: false
-  namespace: "android_kernel"
-  description: "Merge worker normal priority"
-  bug: "399902322"
-  is_fixed_read_only: true
-}
-
-flag {
   name: "memory_efficient_data_structures"
   is_exported: false
   namespace: "android_kernel"
