@@ -369,10 +369,6 @@ bool SnapshotManager::FinishedSnapshotWrites(bool wipe) {
         return false;
     }
 
-    if (!EnsureNoOverflowSnapshot(lock.get())) {
-        LOG(ERROR) << "Cannot ensure there are no overflow snapshots.";
-        return false;
-    }
 
     if (!UpdateForwardMergeIndicator(wipe)) {
         return false;
@@ -439,7 +435,7 @@ bool SnapshotManager::CreateSnapshot(LockedFile* lock, PartitionCowCreator* cow_
     status->set_state(SnapshotState::CREATED);
     status->set_sectors_allocated(0);
     status->set_metadata_sectors(0);
-    status->set_using_snapuserd(cow_creator->using_snapuserd);
+    status->set_using_snapuserd(true);
     status->set_compression_algorithm(cow_creator->compression_algorithm);
     status->set_compression_factor(cow_creator->compression_factor);
     status->set_read_ahead_size(cow_creator->read_ahead_size);
@@ -2828,54 +2824,52 @@ bool SnapshotManager::MapPartitionWithSnapshot(LockedFile* lock,
     remaining_time = GetRemainingTime(params.timeout_ms, begin);
     if (remaining_time.count() < 0) return false;
 
-    if (context == SnapshotContext::Update && live_snapshot_status->using_snapuserd()) {
+    if (context == SnapshotContext::Update) {
         // Stop here, we can't run dm-user yet, the COW isn't built.
         created_devices.Release();
         return true;
     }
 
-    if (live_snapshot_status->using_snapuserd()) {
-        // Get the source device (eg the view of the partition from before it was resized).
-        std::string source_device_path;
-        if (live_snapshot_status->old_partition_size() > 0) {
-            if (!MapSourceDevice(lock, params.GetPartitionName(), remaining_time,
-                                 &source_device_path)) {
-                LOG(ERROR) << "Could not map source device for: " << cow_name;
-                return false;
-            }
-
-            auto source_device = GetSourceDeviceName(params.GetPartitionName());
-            created_devices.EmplaceBack<AutoUnmapDevice>(&dm_, source_device);
-        } else {
-            source_device_path = base_path;
-        }
-
-        if (!WaitForDevice(source_device_path, remaining_time)) {
+    // Get the source device (eg the view of the partition from before it was resized).
+    std::string source_device_path;
+    if (live_snapshot_status->old_partition_size() > 0) {
+        if (!MapSourceDevice(lock, params.GetPartitionName(), remaining_time,
+                             &source_device_path)) {
+            LOG(ERROR) << "Could not map source device for: " << cow_name;
             return false;
         }
 
-        std::string cow_path;
-        if (!GetMappedImageDevicePath(cow_name, &cow_path)) {
-            LOG(ERROR) << "Could not determine path for: " << cow_name;
-            return false;
-        }
-        if (!WaitForDevice(cow_path, remaining_time)) {
-            return false;
-        }
-
-        auto name = params.GetPartitionName();
-
-        std::string new_cow_device;
-        if (!MapUserspaceCow(lock, name, cow_path, source_device_path, base_path, remaining_time,
-                             &new_cow_device)) {
-            LOG(ERROR) << "Could not map dm-user device for partition "
-                       << params.GetPartitionName();
-            return false;
-        }
-        created_devices.EmplaceBack<AutoUnmapDevice>(&dm_, name);
-
-        cow_device = new_cow_device;
+        auto source_device = GetSourceDeviceName(params.GetPartitionName());
+        created_devices.EmplaceBack<AutoUnmapDevice>(&dm_, source_device);
+    } else {
+        source_device_path = base_path;
     }
+
+    if (!WaitForDevice(source_device_path, remaining_time)) {
+        return false;
+    }
+
+    std::string cow_path;
+    if (!GetMappedImageDevicePath(cow_name, &cow_path)) {
+        LOG(ERROR) << "Could not determine path for: " << cow_name;
+        return false;
+    }
+    if (!WaitForDevice(cow_path, remaining_time)) {
+        return false;
+    }
+
+    auto name = params.GetPartitionName();
+
+    std::string new_cow_device;
+    if (!MapUserspaceCow(lock, name, cow_path, source_device_path, base_path, remaining_time,
+                         &new_cow_device)) {
+        LOG(ERROR) << "Could not map dm-user device for partition "
+                   << params.GetPartitionName();
+        return false;
+    }
+    created_devices.EmplaceBack<AutoUnmapDevice>(&dm_, name);
+
+    cow_device = new_cow_device;
 
     created_devices.Release();
 
@@ -3565,7 +3559,6 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
             .current_suffix = current_suffix,
             .update = nullptr,
             .extra_extents = {},
-            .using_snapuserd = true,
             .compression_algorithm = compression_algorithm,
             .compression_factor = compression_factor,
             .read_ahead_size = read_ahead_size,
@@ -4350,44 +4343,6 @@ bool SnapshotManager::HasForwardMergeIndicator() {
     return access(GetForwardMergeIndicatorPath().c_str(), F_OK) == 0;
 }
 
-bool SnapshotManager::EnsureNoOverflowSnapshot(LockedFile* lock) {
-    CHECK(lock);
-
-    std::vector<std::string> snapshots;
-    if (!ListSnapshots(lock, &snapshots)) {
-        LOG(ERROR) << "Could not list snapshots.";
-        return false;
-    }
-
-    for (const auto& snapshot : snapshots) {
-        SnapshotStatus status;
-        if (!ReadSnapshotStatus(lock, snapshot, &status)) {
-            return false;
-        }
-        if (status.using_snapuserd()) {
-            continue;
-        }
-
-        std::vector<DeviceMapper::TargetInfo> targets;
-        if (!dm_.GetTableStatus(snapshot, &targets)) {
-            LOG(ERROR) << "Could not read snapshot device table: " << snapshot;
-            return false;
-        }
-        if (targets.size() != 1) {
-            LOG(ERROR) << "Unexpected device-mapper table for snapshot: " << snapshot
-                       << ", size = " << targets.size();
-            return false;
-        }
-        if (targets[0].IsOverflowSnapshot()) {
-            LOG(ERROR) << "Detected overflow in snapshot " << snapshot
-                       << ", CoW device size computation is wrong!";
-            return false;
-        }
-    }
-
-    return true;
-}
-
 CreateResult SnapshotManager::RecoveryCreateSnapshotDevices() {
     if (!device_->IsRecovery()) {
         LOG(ERROR) << __func__ << " is only allowed in recovery.";
@@ -4525,7 +4480,7 @@ bool SnapshotManager::IsSnapuserdRequired() {
     if (!lock) return false;
 
     auto status = ReadSnapshotUpdateStatus(lock.get());
-    return status.state() != UpdateState::None && status.using_snapuserd();
+    return status.state() != UpdateState::None;
 }
 
 bool SnapshotManager::PrepareSnapuserdArgsForSelinux(std::vector<std::string>* snapuserd_argv) {

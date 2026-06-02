@@ -407,7 +407,6 @@ bool MapSnapshots::CreateSnapshotDevice(std::string& partition_name, std::string
     status.set_cow_partition_size(0);
 
     PartitionCowCreator cow_creator;
-    cow_creator.using_snapuserd = true;
 
     if (!sm_->CreateSnapshot(lock_.get(), &cow_creator, &status)) {
         LOG(ERROR) << "CreateSnapshot failed";

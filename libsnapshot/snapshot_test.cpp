@@ -510,12 +510,7 @@ TEST_F(SnapshotTest, CreateSnapshot) {
     ASSERT_TRUE(AcquireLock());
 
     PartitionCowCreator cow_creator;
-    cow_creator.using_snapuserd = true;
-    if (cow_creator.using_snapuserd) {
-        cow_creator.compression_algorithm = FLAGS_compression_method;
-    } else {
-        cow_creator.compression_algorithm = "none";
-    }
+    cow_creator.compression_algorithm = FLAGS_compression_method;
 
     static const uint64_t kDeviceSize = 1024 * 1024;
     SnapshotStatus status;
@@ -538,7 +533,7 @@ TEST_F(SnapshotTest, CreateSnapshot) {
         ASSERT_EQ(status.state(), SnapshotState::CREATED);
         ASSERT_EQ(status.device_size(), kDeviceSize);
         ASSERT_EQ(status.snapshot_size(), kDeviceSize);
-        ASSERT_EQ(status.using_snapuserd(), cow_creator.using_snapuserd);
+        ASSERT_TRUE(status.using_snapuserd());
         ASSERT_EQ(status.compression_algorithm(), cow_creator.compression_algorithm);
     }
 
@@ -2194,7 +2189,6 @@ TEST_F(SnapshotUpdateTest, DataWipeWithStaleSnapshots) {
         ASSERT_TRUE(AcquireLock());
 
         PartitionCowCreator cow_creator = {
-                .using_snapuserd = true,
                 .compression_algorithm = FLAGS_compression_method,
         };
         SnapshotStatus status;

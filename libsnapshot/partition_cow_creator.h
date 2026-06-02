@@ -56,8 +56,6 @@ struct PartitionCowCreator {
     // Extra extents that are going to be invalidated during the update
     // process.
     std::vector<ChromeOSExtent> extra_extents = {};
-    // True if snapuserd COWs are enabled.
-    bool using_snapuserd = false;
     std::string compression_algorithm;
     uint64_t compression_factor;
     uint32_t read_ahead_size;

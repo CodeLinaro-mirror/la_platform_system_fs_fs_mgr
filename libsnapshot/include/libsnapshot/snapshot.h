@@ -787,9 +787,6 @@ class SnapshotManager final : public ISnapshotManager {
     // This should only be called in recovery.
     bool UnmapAllPartitionsInRecovery();
 
-    // Check no snapshot overflows. Note that this returns false negatives if the snapshot
-    // overflows, then is remapped and not written afterwards.
-    bool EnsureNoOverflowSnapshot(LockedFile* lock);
 
     enum class Slot { Unknown, Source, Target };
     friend std::ostream& operator<<(std::ostream& os, SnapshotManager::Slot slot);
