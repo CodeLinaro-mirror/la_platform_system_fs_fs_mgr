@@ -393,9 +393,8 @@ class SnapshotManager final : public ISnapshotManager {
         uevent_regen_callback_ = callback;
     }
 
-    // If true, compression is enabled for this update. This is used by
-    // first-stage to decide whether to launch snapuserd.
-    bool IsSnapuserdRequired();
+    // Returns true if snapshots are active (an update is in progress).
+    bool AreSnapshotsActive();
 
     // This is primarily invoked during device reboot after an OTA update.
     //

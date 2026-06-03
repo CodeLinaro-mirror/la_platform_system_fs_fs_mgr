@@ -4475,7 +4475,7 @@ bool SnapshotManager::WaitForDevice(const std::string& device,
     return true;
 }
 
-bool SnapshotManager::IsSnapuserdRequired() {
+bool SnapshotManager::AreSnapshotsActive() {
     auto lock = LockExclusive();
     if (!lock) return false;
 
