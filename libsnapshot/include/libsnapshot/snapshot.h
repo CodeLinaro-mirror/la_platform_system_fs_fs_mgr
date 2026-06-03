@@ -198,14 +198,6 @@ class ISnapshotManager {
     virtual Return CreateUpdateSnapshots(
             const chromeos_update_engine::DeltaArchiveManifest& manifest) = 0;
 
-    // Map a snapshotted partition for OTA clients to write to. Write-protected regions are
-    // determined previously in CreateSnapshots.
-    //
-    // |snapshot_path| must not be nullptr.
-    //
-    // This method will return false if ro.virtual_ab.compression.enabled is true.
-    virtual bool MapUpdateSnapshot(const android::fs_mgr::CreateLogicalPartitionParams& params,
-                                   std::string* snapshot_path) = 0;
 
     // Create an ICowWriter to build a snapshot against a target partition. The partition name
     // must be suffixed. If a source partition exists, it must be specified as well. The source
@@ -215,7 +207,7 @@ class ISnapshotManager {
             const android::fs_mgr::CreateLogicalPartitionParams& params,
             std::optional<uint64_t> label = {}) = 0;
 
-    // Unmap a snapshot device or CowWriter that was previously opened with MapUpdateSnapshot,
+    // Unmap a snapshot device or CowWriter that was previously opened with
     // OpenSnapshotWriter. All outstanding open descriptors, writers, or
     // readers must be deleted before this is called.
     virtual bool UnmapUpdateSnapshot(const std::string& target_partition_name) = 0;
@@ -361,8 +353,7 @@ class SnapshotManager final : public ISnapshotManager {
     UpdateState GetUpdateState(double* progress = nullptr) override;
     bool UpdateUsesSnapuserd() override;
     Return CreateUpdateSnapshots(const DeltaArchiveManifest& manifest) override;
-    bool MapUpdateSnapshot(const CreateLogicalPartitionParams& params,
-                           std::string* snapshot_path) override;
+
     std::unique_ptr<ICowWriter> OpenSnapshotWriter(
             const android::fs_mgr::CreateLogicalPartitionParams& params,
             std::optional<uint64_t> label) override;

@@ -3897,34 +3897,7 @@ Return SnapshotManager::InitializeUpdateSnapshots(
     return Return::Ok();
 }
 
-bool SnapshotManager::MapUpdateSnapshot(const CreateLogicalPartitionParams& params,
-                                        std::string* snapshot_path) {
-    auto lock = LockShared();
-    if (!lock) return false;
-    if (!UnmapPartitionWithSnapshot(lock.get(), params.GetPartitionName())) {
-        LOG(ERROR) << "Cannot unmap existing snapshot before re-mapping it: "
-                   << params.GetPartitionName();
-        return false;
-    }
 
-    SnapshotStatus status;
-    if (!ReadSnapshotStatus(lock.get(), params.GetPartitionName(), &status)) {
-        return false;
-    }
-    if (status.using_snapuserd()) {
-        LOG(ERROR) << "Cannot use MapUpdateSnapshot with snapuserd";
-        return false;
-    }
-
-    SnapshotPaths paths;
-    if (!MapPartitionWithSnapshot(lock.get(), params, SnapshotContext::Update, &paths)) {
-        return false;
-    }
-
-    *snapshot_path = paths.target_device;
-    DCHECK(!snapshot_path->empty());
-    return true;
-}
 
 std::unique_ptr<ICowWriter> SnapshotManager::OpenSnapshotWriter(
         const android::fs_mgr::CreateLogicalPartitionParams& params,

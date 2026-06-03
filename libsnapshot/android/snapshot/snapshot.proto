@@ -95,7 +95,7 @@ message SnapshotStatus {
     uint64 metadata_sectors = 8;
 
     // True if using snapuserd, false otherwise.
-    bool using_snapuserd = 9;
+    bool using_snapuserd = 9 [deprecated = true];
 
     // The old partition size (if none existed, this will be zero).
     uint64 old_partition_size = 10;
@@ -202,7 +202,7 @@ message SnapshotUpdateStatus {
     uint64 metadata_sectors = 4;
 
     // Whether compression/dm-user was used for any snapshots.
-    bool using_snapuserd = 5;
+    bool using_snapuserd = 5 [deprecated = true];
 
     // Merge phase (if state == MERGING).
     MergePhase merge_phase = 6;

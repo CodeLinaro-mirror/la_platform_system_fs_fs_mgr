@@ -35,8 +35,7 @@ class SnapshotManagerStub : public ISnapshotManager {
     bool UpdateUsesSnapuserd() override;
     Return CreateUpdateSnapshots(
             const chromeos_update_engine::DeltaArchiveManifest& manifest) override;
-    bool MapUpdateSnapshot(const android::fs_mgr::CreateLogicalPartitionParams& params,
-                           std::string* snapshot_path) override;
+
     std::unique_ptr<ICowWriter> OpenSnapshotWriter(
             const android::fs_mgr::CreateLogicalPartitionParams& params,
             std::optional<uint64_t> label) override;
