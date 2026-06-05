@@ -402,6 +402,14 @@ bool ReadWorker::ReadAlignedSector(sector_t sector, size_t sz) {
                                         << " compression-size: " << compression_size;
                         return false;
                     }
+                    // |decompressed_buffer_| is allocated based on the max compression size.
+                    // Hence we need to bounds check to prevent buffer overflow
+                    if (compression_size > reader_->GetMaxCompressionSize()) {
+                        SNAP_LOG(ERROR) << "Compression size: " << compression_size
+                                        << " is greater than max compression size: "
+                                        << reader_->GetMaxCompressionSize();
+                        return false;
+                    }
 
                     // Cached copy of the previous iteration. Just retrieve the
                     // data
