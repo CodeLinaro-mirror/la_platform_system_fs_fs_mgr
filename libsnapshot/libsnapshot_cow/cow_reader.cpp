@@ -164,7 +164,6 @@ uint32_t CowReader::GetMaxCompressionSize() {
         case 2:
             // Old versions supports only 4KB compression.
             return header_.block_size;
-            ;
         case 3:
             return header_.max_compression_size;
         default:

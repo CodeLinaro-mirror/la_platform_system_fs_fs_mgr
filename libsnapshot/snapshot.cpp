@@ -298,6 +298,12 @@ SnapshotManager::Slot SnapshotManager::GetCurrentSlot() {
     if (contents.empty()) {
         return Slot::Unknown;
     }
+    if (contents != device_->GetSlotSuffix() && contents != device_->GetOtherSlotSuffix()) {
+        LOG(ERROR) << "Invalid slot suffix in " << GetSnapshotBootIndicatorPath() << ": "
+                   << contents << " (expected " << device_->GetSlotSuffix() << " or "
+                   << device_->GetOtherSlotSuffix();
+        return Slot::Unknown;
+    }
     if (device_->GetSlotSuffix() == contents) {
         return Slot::Source;
     }
