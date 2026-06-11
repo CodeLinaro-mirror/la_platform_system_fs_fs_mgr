@@ -61,14 +61,25 @@ bool ConstructVerityTable(const FsAvbHashtreeDescriptor& hashtree_desc,
         return false;
     }
 
+    if (hashtree_desc.data_block_size == 0 || hashtree_desc.hash_block_size == 0) {
+        LERROR << "Invalid data_block_size or hash_block_size";
+        return false;
+    }
+
     std::ostringstream hash_algorithm;
     hash_algorithm << hashtree_desc.hash_algorithm;
+    std::string hash_algorithm_str = hash_algorithm.str();
+    if (hash_algorithm_str != "sha1" && hash_algorithm_str != "sha256" &&
+        hash_algorithm_str != "sha512" && hash_algorithm_str != "blake2b-256") {
+        LERROR << "Unsupported hash algorithm: " << hash_algorithm_str;
+        return false;
+    }
 
     android::dm::DmTargetVerity target(
             0, hashtree_desc.image_size / 512, hashtree_desc.dm_verity_version, blk_device,
             blk_device, hashtree_desc.data_block_size, hashtree_desc.hash_block_size,
             hashtree_desc.image_size / hashtree_desc.data_block_size,
-            hashtree_desc.tree_offset / hashtree_desc.hash_block_size, hash_algorithm.str(),
+            hashtree_desc.tree_offset / hashtree_desc.hash_block_size, hash_algorithm_str,
             hashtree_desc.root_digest, hashtree_desc.salt);
     if (hashtree_desc.fec_size > 0) {
         target.UseFec(blk_device, hashtree_desc.fec_num_roots,

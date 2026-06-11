@@ -16,12 +16,14 @@
 
 #include <endian.h>
 
+#include <cstring>
 #include <random>
 
 #include <android-base/strings.h>
 #include <android-base/unique_fd.h>
 #include <base/files/file_util.h>
 #include <libavb/libavb.h>
+#include <libdm/dm.h>
 
 #include "avb_util.h"
 #include "fs_avb/fs_avb_util.h"
@@ -29,7 +31,9 @@
 
 // Target classes or functions to test:
 using android::fs_mgr::AvbPartitionToDevicePartition;
+using android::fs_mgr::ConstructVerityTable;
 using android::fs_mgr::DeriveAvbPartitionName;
+using android::fs_mgr::FsAvbHashtreeDescriptor;
 using android::fs_mgr::FstabEntry;
 using android::fs_mgr::GetAvbFooter;
 using android::fs_mgr::GetAvbPropertyDescriptor;
@@ -64,6 +68,8 @@ class AvbUtilTest : public BaseFsAvbTest {
 
     // Sets the flas in vbmeta header, the image_path could be a vbmeta.img or a system.img.
     void SetVBMetaFlags(const base::FilePath& image_path, uint32_t flags);
+
+    FsAvbHashtreeDescriptor CreateValidHashtreeDescriptor();
 };
 
 void AvbUtilTest::SetVBMetaFlags(const base::FilePath& image_path, uint32_t flags) {
@@ -86,6 +92,23 @@ void AvbUtilTest::SetVBMetaFlags(const base::FilePath& image_path, uint32_t flag
     uint32_t flags_data = htobe32(flags);
     EXPECT_EQ(flags_offset, lseek64(fd, flags_offset, SEEK_SET));
     EXPECT_EQ(sizeof flags_data, write(fd, &flags_data, sizeof flags_data));
+}
+
+FsAvbHashtreeDescriptor AvbUtilTest::CreateValidHashtreeDescriptor() {
+    FsAvbHashtreeDescriptor hashtree_desc = {};
+    hashtree_desc.dm_verity_version = 1;
+    hashtree_desc.image_size = 5242880;
+    hashtree_desc.tree_offset = 5242880;
+    hashtree_desc.tree_size = 86016;
+    hashtree_desc.data_block_size = 4096;
+    hashtree_desc.hash_block_size = 4096;
+    hashtree_desc.fec_num_roots = 2;
+    hashtree_desc.fec_offset = 5328896;
+    hashtree_desc.fec_size = 90112;
+    hashtree_desc.partition_name = "system";
+    hashtree_desc.salt = "d00df00d";
+    hashtree_desc.root_digest = "a3d5dd307341393d85de356c384ff543ec1ed81b";
+    return hashtree_desc;
 }
 
 TEST_F(AvbUtilTest, AvbPartitionToDevicePartition) {
@@ -1637,6 +1660,44 @@ TEST_F(AvbUtilTest, LoadAndVerifyVbmetaByPartitionUnexpectedPublicKey) {
                       expected_key_blob_4096, false /* allow_verification_error */,
                       false /* load_chained_vbmeta */, true /* rollback_protection */,
                       vbmeta_image_path, false /* is_chained_vbmeta*/, &vbmeta_images));
+}
+
+TEST_F(AvbUtilTest, ConstructVerityTable_ZeroBlockSize) {
+    FsAvbHashtreeDescriptor hashtree_desc = CreateValidHashtreeDescriptor();
+    hashtree_desc.data_block_size = 0;
+    std::strcpy(reinterpret_cast<char*>(hashtree_desc.hash_algorithm), "sha256");
+
+    android::dm::DmTable table;
+    // Verifies that a data_block_size of 0 is rejected to prevent division-by-zero.
+    EXPECT_FALSE(ConstructVerityTable(hashtree_desc, "blk_device", &table));
+
+    hashtree_desc.data_block_size = 4096;
+    hashtree_desc.hash_block_size = 0;
+    // Verifies that a hash_block_size of 0 is rejected to prevent division-by-zero.
+    EXPECT_FALSE(ConstructVerityTable(hashtree_desc, "blk_device", &table));
+}
+
+TEST_F(AvbUtilTest, ConstructVerityTable_UnsupportedHashAlgorithm) {
+    FsAvbHashtreeDescriptor hashtree_desc = CreateValidHashtreeDescriptor();
+    std::strcpy(reinterpret_cast<char*>(hashtree_desc.hash_algorithm), "md5");
+
+    android::dm::DmTable table;
+    // Verifies that an unsupported hash algorithm is rejected to prevent parameter injection.
+    EXPECT_FALSE(ConstructVerityTable(hashtree_desc, "blk_device", &table));
+}
+
+TEST_F(AvbUtilTest, ConstructVerityTable_SupportedHashAlgorithms) {
+    FsAvbHashtreeDescriptor hashtree_desc = CreateValidHashtreeDescriptor();
+
+    const std::vector<std::string> supported_algorithms = {"sha1", "sha256", "sha512", "blake2b-256"};
+
+    for (const auto& algorithm : supported_algorithms) {
+        std::memset(hashtree_desc.hash_algorithm, 0, sizeof(hashtree_desc.hash_algorithm));
+        std::strcpy(reinterpret_cast<char*>(hashtree_desc.hash_algorithm), algorithm.c_str());
+        android::dm::DmTable table;
+        // Verifies that supported hash algorithms are accepted.
+        EXPECT_TRUE(ConstructVerityTable(hashtree_desc, "blk_device", &table));
+    }
 }
 
 }  // namespace fs_avb_host_test
