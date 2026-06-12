@@ -308,6 +308,11 @@ bool SnapshotHandler::ReadMetadata() {
 bool SnapshotHandler::MmapMetadata() {
     const auto& header = reader_->GetHeader();
 
+    if (header.buffer_size > 0 && header.buffer_size != BUFFER_REGION_DEFAULT_SIZE) {
+        SNAP_LOG(ERROR) << "Invalid buffer size: " << header.buffer_size;
+        return false;
+    }
+
     total_mapped_addr_length_ = header.prefix.header_size + BUFFER_REGION_DEFAULT_SIZE;
 
     if (header.prefix.major_version >= 2 && header.buffer_size > 0) {
