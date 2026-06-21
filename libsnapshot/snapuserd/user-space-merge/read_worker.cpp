@@ -278,11 +278,10 @@ bool ReadWorker::Run() {
     std::string thread_name = "ReadWorker_" + misc_name_;
     prctl(PR_SET_NAME, thread_name.c_str());
 
-    auto worker_thread_priority = android::base::GetUintProperty<uint32_t>(
-            "ro.virtual_ab.worker_thread_priority", ANDROID_PRIORITY_NORMAL);
+    auto worker_thread_priority = snapuserd_->GetHandlerOptions().worker_thread_priority;
 
     if (!SetThreadPriority(worker_thread_priority)) {
-        SNAP_PLOG(ERROR) << "Failed to set thread priority";
+        SNAP_PLOG(ERROR) << "Failed to set thread priority to " << worker_thread_priority;
     }
 
     // Start serving IO

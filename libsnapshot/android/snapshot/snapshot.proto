@@ -241,6 +241,9 @@ message SnapshotUpdateStatus {
 
     // Use ublk
     bool ublk_snapshots_enabled = 18;
+
+    // Priority of worker threads
+    int32 worker_thread_priority = 19;
 }
 
 message SnapshotMergeReport {
