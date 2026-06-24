@@ -2032,6 +2032,11 @@ bool SnapshotManager::PerformInitTransition(InitTransition transition,
         if (worker_count != 0) {
             snapuserd_argv->emplace_back("-worker_count=" + std::to_string(worker_count));
         }
+        int32_t worker_thread_priority = GetUpdateWorkerThreadPriority(lock.get());
+        if (worker_thread_priority != 0) {
+            snapuserd_argv->emplace_back("-worker_thread_priority=" +
+                                         std::to_string(worker_thread_priority));
+        }
         uint32_t verify_block_size = GetVerificationBlockSize(lock.get());
         if (verify_block_size != 0) {
             snapuserd_argv->emplace_back("-verify_block_size=" + std::to_string(verify_block_size));
@@ -2481,6 +2486,11 @@ uint32_t SnapshotManager::GetUpdateCowOpMergeSize(LockedFile* lock) {
 uint32_t SnapshotManager::GetUpdateWorkerCount(LockedFile* lock) {
     SnapshotUpdateStatus update_status = ReadSnapshotUpdateStatus(lock);
     return update_status.num_worker_threads();
+}
+
+int32_t SnapshotManager::GetUpdateWorkerThreadPriority(LockedFile* lock) {
+    SnapshotUpdateStatus update_status = ReadSnapshotUpdateStatus(lock);
+    return update_status.worker_thread_priority();
 }
 
 uint32_t SnapshotManager::GetVerificationBlockSize(LockedFile* lock) {
@@ -3291,6 +3301,7 @@ bool SnapshotManager::WriteUpdateState(LockedFile* lock, UpdateState state,
         status.set_verify_block_size(old_status.verify_block_size());
         status.set_num_verification_threads(old_status.num_verification_threads());
         status.set_ublk_snapshots_enabled(old_status.ublk_snapshots_enabled());
+        status.set_worker_thread_priority(old_status.worker_thread_priority());
     }
     if (!WriteSnapshotUpdateStatus(lock, status)) {
         return false;
@@ -3650,6 +3661,8 @@ Return SnapshotManager::CreateUpdateSnapshots(const DeltaArchiveManifest& manife
             android::base::GetUintProperty<uint32_t>("ro.virtual_ab.verify_block_size", 0));
     status.set_num_verification_threads(
             android::base::GetUintProperty<uint32_t>("ro.virtual_ab.num_verify_threads", 0));
+    status.set_worker_thread_priority(android::base::GetIntProperty<int32_t>(
+            "ro.virtual_ab.worker_thread_priority", 0));
     if (disable_ublk_through_manifest) {
         status.set_ublk_snapshots_enabled(false);
         WriteSnapuserdModeHint(kSnapuserdModeDmUser);

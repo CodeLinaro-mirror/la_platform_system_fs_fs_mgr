@@ -35,6 +35,7 @@ struct HandlerOptions {
     uint32_t cow_op_merge_size{};
     uint32_t verify_block_size{};
     uint32_t num_verification_threads{};
+    int32_t worker_thread_priority{};
 };
 
 class SnapshotHandler;

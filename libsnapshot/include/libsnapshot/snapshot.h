@@ -849,6 +849,9 @@ class SnapshotManager final : public ISnapshotManager {
     // Get number of threads to perform post OTA boot verification
     uint32_t GetUpdateWorkerCount(LockedFile* lock);
 
+    // Get the worker thread priority
+    int32_t GetUpdateWorkerThreadPriority(LockedFile* lock);
+
     // Get the verification block size
     uint32_t GetVerificationBlockSize(LockedFile* lock);
 

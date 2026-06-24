@@ -40,6 +40,7 @@ DEFINE_bool(o_direct, false, "If true, enable direct reads on source device");
 DEFINE_bool(skip_verification, false, "If true, skip verification of partitions");
 DEFINE_int32(cow_op_merge_size, 0, "number of operations to be processed at once");
 DEFINE_int32(worker_count, 4, "number of worker threads used to serve I/O requests to dm-user");
+DEFINE_int32(worker_thread_priority, 0, "priority of worker threads");
 DEFINE_int32(verify_block_size, 1_MiB, "block sized used during verification of snapshots");
 DEFINE_int32(num_verify_threads, 3, "number of threads used during verification phase");
 DEFINE_bool(ublk, false, "If true, use ublk instead of dm-user");
@@ -243,6 +244,7 @@ bool Daemon::StartServerForUserspaceSnapshots(int arg_start, int argc, char** ar
                 .cow_op_merge_size = static_cast<uint32_t>(FLAGS_cow_op_merge_size),
                 .verify_block_size = static_cast<uint32_t>(FLAGS_verify_block_size),
                 .num_verification_threads = static_cast<uint32_t>(FLAGS_num_verify_threads),
+                .worker_thread_priority = FLAGS_worker_thread_priority,
         };
         auto handler = user_server_.AddHandler(parts[0], parts[1], parts[2], parts[3], options);
         if (!handler || !user_server_.StartHandler(parts[0])) {
