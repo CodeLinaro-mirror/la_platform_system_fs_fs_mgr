@@ -17,12 +17,11 @@
 #include <android-base/file.h>
 #include <gtest/gtest.h>
 #include <liblp/builder.h>
-#include <liblp/liblp.h>
 #include <storage_literals/storage_literals.h>
 
-using android::fs_mgr::LpMetadata;
 using android::fs_mgr::MetadataBuilder;
-using namespace android::storage_literals;
+using android::storage_literals::operator""_GiB;
+using android::storage_literals::operator""_KiB;
 
 TEST(Writer, WriteValidation) {
     auto builder = MetadataBuilder::New(2_GiB, 16_KiB, 2);
