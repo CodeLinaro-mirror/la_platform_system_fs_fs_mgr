@@ -278,6 +278,10 @@ bool ImageManager::DeleteBackingImage(const std::string& name) {
         return false;
     }
 
+    if (!RemoveImageMetadata(metadata_dir_, name)) {
+        return false;
+    }
+
     std::string message;
     auto header_file = GetImageHeaderPath(name);
     if (!SplitFiemap::RemoveSplitFiles(header_file, &message)) {
@@ -290,7 +294,7 @@ bool ImageManager::DeleteBackingImage(const std::string& name) {
     if (!android::base::RemoveFileIfExists(status_file)) {
         LOG(ERROR) << "Error removing " << status_file << ": " << message;
     }
-    return RemoveImageMetadata(metadata_dir_, name);
+    return true;
 }
 
 // Create a block device for an image file, using its extents in its
