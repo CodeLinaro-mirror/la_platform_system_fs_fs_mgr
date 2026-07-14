@@ -392,8 +392,11 @@ void SnapshotHandler::WaitForMergeComplete() {
 }
 
 void SnapshotHandler::RaThreadStarted() {
-    std::unique_lock<std::mutex> lock(lock_);
-    ra_thread_started_ = true;
+    {
+        std::lock_guard<std::mutex> lock(lock_);
+        ra_thread_started_ = true;
+    }
+    cv.notify_all();
 }
 
 void SnapshotHandler::WaitForRaThreadToStart() {
@@ -401,12 +404,8 @@ void SnapshotHandler::WaitForRaThreadToStart() {
     auto deadline = now + 3s;
     {
         std::unique_lock<std::mutex> lock(lock_);
-        while (!ra_thread_started_) {
-            auto status = cv.wait_until(lock, deadline);
-            if (status == std::cv_status::timeout) {
-                SNAP_LOG(ERROR) << "Read-ahead thread did not start";
-                return;
-            }
+        if (!cv.wait_until(lock, deadline, [this] { return ra_thread_started_; })) {
+            SNAP_LOG(ERROR) << "Read-ahead thread did not start";
         }
     }
 }
