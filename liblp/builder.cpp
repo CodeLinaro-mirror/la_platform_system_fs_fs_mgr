@@ -501,7 +501,7 @@ bool MetadataBuilder::RenamePartition(Partition* partition, std::string_view new
         LERROR << "Partition must have a non-empty name.";
         return false;
     }
-    if (new_name.size() >= sizeof(LpMetadataPartition::name)) {
+    if (new_name.size() > sizeof(LpMetadataPartition::name)) {
         LERROR << "Partition name is too long: " << new_name;
         return false;
     }

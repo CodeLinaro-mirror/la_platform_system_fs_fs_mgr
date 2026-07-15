@@ -266,8 +266,8 @@ bool SuperModifyHelper::RenamePartition(const std::string& old_name, const std::
         std::cerr << "Could not find partition to rename: " << old_name << "\n";
         return false;
     }
-    if (new_name.size() >= sizeof(LpMetadataPartition::name)) {
-        std::cerr << "New name too long: " << new_name << " (max 35 characters)\n";
+    if (new_name.size() > sizeof(LpMetadataPartition::name)) {
+        std::cerr << "New name too long: " << new_name << " (max 36 characters)\n";
         return false;
     }
     if (!builder_->RenamePartition(partition, new_name)) {
