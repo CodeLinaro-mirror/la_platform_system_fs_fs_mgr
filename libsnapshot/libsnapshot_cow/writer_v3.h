@@ -15,6 +15,7 @@
 #pragma once
 
 #include <android-base/logging.h>
+#include <algorithm>
 #include <span>
 #include <string_view>
 #include <thread>
