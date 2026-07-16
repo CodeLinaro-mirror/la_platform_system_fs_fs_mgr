@@ -17,6 +17,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
