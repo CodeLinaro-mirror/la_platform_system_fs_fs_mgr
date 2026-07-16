@@ -500,6 +500,51 @@ cc_binary {
     static_executable: true,
 }
 
+cc_binary {
+    name: "reconstruct_target_image",
+    host_supported: true,
+    device_supported: false,
+
+    srcs: [
+        "libsnapshot_cow/reconstruct_target_image.cpp",
+    ],
+
+    static_libs: [
+        "liblog",
+        "libbase",
+        "libfstab",
+        "libext4_utils",
+        "libsnapshot_cow",
+        "libcrypto",
+        "libz",
+        "libdm",
+        "liblz4",
+        "libzstd",
+        "libgflags",
+        "libavb",
+        "libext2_uuid",
+        "libfs_avb",
+        "libprotobuf-cpp-lite",
+    ],
+    shared_libs: [
+    ],
+
+    header_libs: [
+        "libstorage_literals_headers",
+        "libupdate_engine_headers",
+    ],
+    target: {
+        darwin: {
+            enabled: false,
+        },
+        windows: {
+            enabled: false,
+        },
+    },
+    stl: "libc++_static",
+    static_executable: true,
+}
+
 python_library_host {
     name: "snapshot_proto_python",
     srcs: [
