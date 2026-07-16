@@ -80,6 +80,8 @@ bool UmountScratch(const bool cleanup_ota_dir) {
         }
     }
 
+    sync();
+
     if (umount(kOtaMetadataMount) != 0) {
         PLOG(ERROR) << "UmountScratch failed";
         return false;

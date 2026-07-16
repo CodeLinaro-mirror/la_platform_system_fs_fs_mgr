@@ -1012,6 +1012,7 @@ class SnapshotUpdateTest : public SnapshotTest {
             InitializeState();
         }
         MountMetadata();
+        CleanupScratchOtaMetadataIfPresent(test_device);
         for (const auto& suffix : {"_a", "_b"}) {
             test_device->set_slot_suffix(suffix);
             // Cheat our way out of merge failed states.
@@ -1065,6 +1066,10 @@ class SnapshotUpdateTest : public SnapshotTest {
             if (!DeleteSnapshotDevice(name + "_b"s)) {
                 return AssertionFailure() << "Cannot delete snapshot " << name << "_b";
             }
+        }
+        if (!dm_.DeleteDeviceIfExists(android::base::Basename(kOtaMetadataMount))) {
+            return AssertionFailure() << "Cannot unmap "
+                                      << android::base::Basename(kOtaMetadataMount);
         }
         return AssertionSuccess();
     }
