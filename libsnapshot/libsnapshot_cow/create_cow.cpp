@@ -48,6 +48,8 @@ DEFINE_string(compression, "lz4",
               "Compression algorithm. Default is set to lz4. Available options: lz4, zstd, gz");
 DEFINE_bool(merkel_tree, false, "If true, source image hash is obtained from verity merkel tree");
 DEFINE_bool(inplace_copy_ops, false, "If true, inplace copy ops are added to the snapshot patch");
+DEFINE_string(extract_verity, "",
+              "Extract verity merkle tree to the specified file. Requires --source.");
 
 namespace android {
 namespace snapshot {
@@ -677,6 +679,161 @@ bool CreateSnapshot::ParsePartition() {
     return ret;
 }
 
+static bool CalculateDigestForVerity(const void* buffer, size_t size, const void* salt,
+                                     uint32_t salt_length, uint8_t* digest) {
+    SHA256_CTX ctx;
+    if (SHA256_Init(&ctx) != 1) {
+        return false;
+    }
+    if (SHA256_Update(&ctx, salt, salt_length) != 1) {
+        return false;
+    }
+    if (SHA256_Update(&ctx, buffer, size) != 1) {
+        return false;
+    }
+    if (SHA256_Final(digest, &ctx) != 1) {
+        return false;
+    }
+    return true;
+}
+
+static bool GetBlockHashFromMerkelTree(android::base::borrowed_fd image_fd, uint64_t image_size,
+                                       uint32_t data_block_size, uint32_t hash_block_size,
+                                       uint64_t tree_offset,
+                                       std::vector<std::string>& out_block_hash) {
+    uint32_t padded_digest_size = 32;
+    if (image_size % data_block_size != 0) {
+        LOG(ERROR) << "Image_size: " << image_size
+                   << " not a multiple of data block size: " << data_block_size;
+        return false;
+    }
+
+    std::vector<std::pair<uint64_t, uint64_t>> levels;
+    uint64_t data_block_count = image_size / data_block_size;
+    uint32_t digests_per_block = hash_block_size / padded_digest_size;
+    uint32_t level_block_count = data_block_count;
+    while (level_block_count > 1) {
+        uint32_t next_level_block_count =
+                (level_block_count + digests_per_block - 1) / digests_per_block;
+        levels.emplace_back(std::make_pair(next_level_block_count * hash_block_size, 0));
+        level_block_count = next_level_block_count;
+    }
+    levels.emplace_back(std::make_pair(0, 0));
+    for (auto level = std::prev(levels.end()); level != levels.begin(); level--) {
+        std::prev(level)->second = level->second + level->first;
+    }
+
+    auto level = levels.begin();
+    std::string hash_block(hash_block_size, '\0');
+    uint64_t block_offset = tree_offset + level->second;
+    uint64_t t_read_blocks = 0;
+    uint64_t blockidx = 0;
+    uint64_t num_hash_blocks = level->first / hash_block_size;
+    while ((t_read_blocks < num_hash_blocks) && (blockidx < data_block_count)) {
+        if (!android::base::ReadFullyAtOffset(image_fd, hash_block.data(), hash_block.size(),
+                                              block_offset)) {
+            LOG(ERROR) << "Failed to read tree block at offset: " << block_offset;
+            return false;
+        }
+
+        for (uint32_t offset = 0; offset < hash_block.size(); offset += padded_digest_size) {
+            std::string single_hash = hash_block.substr(offset, padded_digest_size);
+            out_block_hash.emplace_back(single_hash);
+
+            blockidx += 1;
+            if (blockidx >= data_block_count) {
+                break;
+            }
+        }
+
+        block_offset += hash_block_size;
+        t_read_blocks += 1;
+    }
+    return true;
+}
+
+bool ExtractVerityHash(const std::string& image_path, const std::string& output_path) {
+    std::string fname = android::base::Basename(image_path.c_str());
+    std::string partition_name = fname.substr(0, fname.find(".img"));
+
+    auto vbmeta = android::fs_mgr::LoadAndVerifyVbmetaByPath(
+            image_path, partition_name, "", true, false, false, nullptr, nullptr, nullptr);
+    if (vbmeta == nullptr) {
+        LOG(ERROR) << "LoadAndVerifyVbmetaByPath failed for: " << image_path;
+        return false;
+    }
+
+    auto descriptor = android::fs_mgr::GetHashtreeDescriptor(partition_name, std::move(*vbmeta));
+    if (descriptor == nullptr) {
+        LOG(ERROR) << "GetHashtreeDescriptor failed for partition: " << partition_name;
+        return false;
+    }
+
+    android::base::unique_fd fd(open(image_path.c_str(), O_RDONLY));
+    if (fd < 0) {
+        PLOG(ERROR) << "Failed to open image: " << image_path;
+        return false;
+    }
+
+    std::vector<std::string> block_hash;
+    if (!GetBlockHashFromMerkelTree(fd, descriptor->image_size, descriptor->data_block_size,
+                                    descriptor->hash_block_size, descriptor->tree_offset,
+                                    block_hash)) {
+        LOG(ERROR) << "GetBlockHashFromMerkelTree failed";
+        return false;
+    }
+
+    uint64_t dev_sz = lseek(fd, 0, SEEK_END);
+    uint64_t fec_size = dev_sz - descriptor->image_size;
+    if (fec_size % descriptor->data_block_size != 0) {
+        LOG(ERROR) << "fec_size isn't multiple of data block size";
+        return false;
+    }
+
+    std::vector<uint8_t> salt;
+    const std::string& salt_str = descriptor->salt;
+    if (!android::base::HexToBytes(salt_str, &salt)) {
+        LOG(ERROR) << "HexToBytes conversion failed for salt";
+        return false;
+    }
+
+    uint64_t file_offset = descriptor->image_size;
+    std::vector<uint8_t> hash_block(descriptor->hash_block_size, 0);
+    while (file_offset < dev_sz) {
+        if (!android::base::ReadFullyAtOffset(fd, hash_block.data(),
+                                              descriptor->hash_block_size, file_offset)) {
+            LOG(ERROR) << "Failed to read tree block at offset: " << file_offset;
+            return false;
+        }
+        std::string digest(32, '\0');
+        CalculateDigestForVerity(hash_block.data(), descriptor->hash_block_size, salt.data(),
+                                 salt.size(), reinterpret_cast<uint8_t*>(digest.data()));
+        block_hash.push_back(digest);
+        file_offset += descriptor->hash_block_size;
+    }
+
+    VerityHash verity_hash;
+    verity_hash.set_partition_name(partition_name);
+    verity_hash.set_salt(salt_str);
+    for (const auto& hash : block_hash) {
+        verity_hash.add_block_hash(hash.data(), hash.size());
+    }
+
+    std::string content;
+    if (!verity_hash.SerializeToString(&content)) {
+        LOG(ERROR) << "Unable to serialize verity_hash";
+        return false;
+    }
+    if (!android::base::WriteStringToFile(content, output_path)) {
+        PLOG(ERROR) << "Unable to write VerityHash to " << output_path;
+        return false;
+    }
+
+    LOG(INFO) << "Successfully extracted verity hash to " << output_path
+              << " (blocks: " << block_hash.size() << ")";
+    return true;
+}
+
 }  // namespace snapshot
 }  // namespace android
 
@@ -713,6 +870,18 @@ int main(int argc, char* argv[]) {
     android::base::InitLogging(argv, &android::snapshot::CreateSnapshotLogger);
     ::gflags::SetUsageMessage(kUsage);
     ::gflags::ParseCommandLineFlags(&argc, &argv, true);
+
+    if (!FLAGS_extract_verity.empty()) {
+        if (FLAGS_source.empty()) {
+            LOG(ERROR) << "--source (image path) is required for --extract_verity";
+            return 1;
+        }
+        if (!android::snapshot::ExtractVerityHash(FLAGS_source, FLAGS_extract_verity)) {
+            LOG(ERROR) << "Failed to extract verity hash";
+            return 1;
+        }
+        return 0;
+    }
 
     if (FLAGS_partition_size > 0) {
         // If --partition_size is specified, --source and --target must NOT be set.
