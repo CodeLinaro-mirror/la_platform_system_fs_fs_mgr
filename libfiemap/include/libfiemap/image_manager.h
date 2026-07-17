@@ -24,6 +24,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <android-base/unique_fd.h>
 #include <libfiemap/fiemap_status.h>
