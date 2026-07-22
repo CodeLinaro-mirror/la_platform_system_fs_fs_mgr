@@ -31,6 +31,8 @@
 #include <fs_avb/fs_avb_util.h>
 #include <gflags/gflags.h>
 #include <libsnapshot/cow_writer.h>
+#include "sparse_helper.h"
+#include <libavb/libavb.h>
 #include <openssl/sha.h>
 #include <storage_literals/storage_literals.h>
 
@@ -53,6 +55,9 @@ DEFINE_string(extract_verity, "",
 
 namespace android {
 namespace snapshot {
+
+static std::unique_ptr<android::fs_mgr::FsAvbHashtreeDescriptor> GetHashtreeDescriptorFromImage(
+        const SparseInfo& info, const std::string& partition_name);
 
 using namespace android::storage_literals;
 using namespace android;
@@ -102,7 +107,6 @@ class CreateSnapshot {
 
     std::string compression_ = "lz4";
     unique_fd cow_fd_;
-    unique_fd target_fd_;
 
     std::vector<uint64_t> zero_blocks_;
     std::vector<uint64_t> replace_blocks_;
@@ -137,6 +141,8 @@ class CreateSnapshot {
     bool allow_inplace_copy_ops_ = false;
     std::vector<uint8_t> target_salt_;
     std::vector<uint8_t> source_salt_;
+    std::unique_ptr<SparseInfo> target_info_;
+    std::unique_ptr<SparseInfo> source_info_;
 };
 
 void CreateSnapshotLogger(android::base::LogId, android::base::LogSeverity severity, const char*,
@@ -165,6 +171,13 @@ CreateSnapshot::CreateSnapshot(const std::string& src_file, const std::string& t
     if (src_file_.empty()) {
         incremental_ = false;
     }
+
+    if (!target_file_.empty()) {
+        target_info_ = SparseInfo::Open(target_file_);
+    }
+    if (!src_file_.empty() && !use_merkel_tree_) {
+        source_info_ = SparseInfo::Open(src_file_);
+    }
 }
 
 bool CreateSnapshot::PrepareParse(std::string& parsing_file, const bool createSnapshot) {
@@ -178,11 +191,6 @@ bool CreateSnapshot::PrepareParse(std::string& parsing_file, const bool createSn
             return false;
         }
 
-        target_fd_.reset((open(parsing_file_.c_str(), O_RDONLY)));
-        if (target_fd_ < 0) {
-            LOG(ERROR) << "open failed: " << parsing_file_;
-            return false;
-        }
         zblock_ = std::make_unique<uint8_t[]>(BLOCK_SZ);
         std::memset(zblock_.get(), 0, BLOCK_SZ);
     }
@@ -226,15 +234,8 @@ bool CreateSnapshot::ParseSourceMerkelTree() {
     std::string fname = android::base::Basename(target_file_.c_str());
     std::string partitionName = fname.substr(0, fname.find(".img"));
 
-    auto vbmeta = android::fs_mgr::LoadAndVerifyVbmetaByPath(
-            target_file_, partitionName, "", true, false, false, nullptr, nullptr, nullptr);
-    if (vbmeta == nullptr) {
-        LOG(ERROR) << "LoadAndVerifyVbmetaByPath failed for partition: " << partitionName;
-        return false;
-    }
-    auto descriptor = android::fs_mgr::GetHashtreeDescriptor(partitionName, std::move(*vbmeta));
+    auto descriptor = GetHashtreeDescriptorFromImage(*target_info_, partitionName);
     if (descriptor == nullptr) {
-        LOG(ERROR) << "GetHashtreeDescriptor failed for partition: " << partitionName;
         return false;
     }
 
@@ -314,6 +315,15 @@ bool CreateSnapshot::CreateSnapshotFullOta() {
  * Creates snapshot patch file by comparing source.img and target.img
  */
 bool CreateSnapshot::CreateSnapshotPatch() {
+    if (!target_file_.empty() && !target_info_) {
+        LOG(ERROR) << "Failed to open target image: " << target_file_;
+        return false;
+    }
+    if (!src_file_.empty() && !use_merkel_tree_ && !source_info_) {
+        LOG(ERROR) << "Failed to open source image: " << src_file_;
+        return false;
+    }
+
     if (partition_size_ > 0) {
         return CreateNoOpSnapshot();
     }
@@ -389,7 +399,7 @@ size_t CreateSnapshot::PrepareWrite(size_t* pending_ops, size_t start_index) {
 bool CreateSnapshot::CreateSnapshotWriter() {
     uint64_t dev_sz = partition_size_;
     if (partition_size_ == 0) {
-        dev_sz = lseek(target_fd_.get(), 0, SEEK_END);
+        dev_sz = target_info_->GetLogicalSize();
     }
     CowOptions options;
     options.compression = compression_;
@@ -418,11 +428,11 @@ bool CreateSnapshot::WriteNonOrderedSnapshots() {
     while (blocks_to_compress) {
         num_ops = std::min((compression_factor_ / BLOCK_SZ), blocks_to_compress);
         auto linear_blocks = PrepareWrite(&num_ops, block_index);
-        if (!android::base::ReadFullyAtOffset(target_fd_.get(), buffer.data(),
-                                              (linear_blocks * BLOCK_SZ),
-                                              replace_blocks_[block_index] * BLOCK_SZ)) {
-            LOG(ERROR) << "Failed to read at offset: " << replace_blocks_[block_index] * BLOCK_SZ
-                       << " size: " << linear_blocks * BLOCK_SZ;
+
+        uint64_t block_start = replace_blocks_[block_index];
+        if (!target_info_->ReadBlocks(block_start, linear_blocks, buffer.data())) {
+            LOG(ERROR) << "Failed to read at block: " << block_start
+                       << " size (blocks): " << linear_blocks;
             return false;
         }
         if (!writer_->AddRawBlocks(replace_blocks_[block_index], buffer.data(),
@@ -559,9 +569,9 @@ bool CreateSnapshot::WriteV3Snapshots() {
 }
 
 bool CreateSnapshot::ReadBlocks(off_t offset, const int skip_blocks, const uint64_t dev_sz) {
-    unique_fd fd(TEMP_FAILURE_RETRY(open(parsing_file_.c_str(), O_RDONLY)));
-    if (fd < 0) {
-        LOG(ERROR) << "open failed: " << parsing_file_;
+    const SparseInfo* info = (parsing_file_ == src_file_) ? source_info_.get() : target_info_.get();
+    if (!info) {
+        LOG(ERROR) << "No SparseInfo for " << parsing_file_;
         return false;
     }
 
@@ -572,15 +582,19 @@ bool CreateSnapshot::ReadBlocks(off_t offset, const int skip_blocks, const uint6
     while (true) {
         size_t to_read = std::min((dev_sz - file_offset), read_sz);
 
-        if (!android::base::ReadFullyAtOffset(fd.get(), buffer.get(), to_read, file_offset)) {
-            LOG(ERROR) << "Failed to read block from block device: " << parsing_file_
-                       << " at offset: " << file_offset << " read-size: " << to_read
-                       << " block-size: " << dev_sz;
-            return false;
+        if (!IsBlockAligned(to_read)) {
+            to_read &= ~(BLOCK_SZ - 1);
+        }
+        if (!to_read) {
+            break;
         }
 
-        if (!IsBlockAligned(to_read)) {
-            LOG(ERROR) << "unable to parse the un-aligned request: " << to_read;
+        uint64_t block_index = file_offset / BLOCK_SZ;
+        uint32_t blocks_to_read = to_read / BLOCK_SZ;
+
+        if (!info->ReadBlocks(block_index, blocks_to_read, buffer.get())) {
+            LOG(ERROR) << "Failed to read blocks at index: " << block_index
+                       << " from " << parsing_file_;
             return false;
         }
 
@@ -633,13 +647,13 @@ bool CreateSnapshot::ReadBlocks(off_t offset, const int skip_blocks, const uint6
 }
 
 bool CreateSnapshot::ParsePartition() {
-    unique_fd fd(TEMP_FAILURE_RETRY(open(parsing_file_.c_str(), O_RDONLY)));
-    if (fd < 0) {
-        LOG(ERROR) << "open failed: " << parsing_file_;
+    const SparseInfo* info = (parsing_file_ == src_file_) ? source_info_.get() : target_info_.get();
+    if (!info) {
+        LOG(ERROR) << "No SparseInfo for " << parsing_file_;
         return false;
     }
 
-    uint64_t dev_sz = lseek(fd.get(), 0, SEEK_END);
+    uint64_t dev_sz = info->GetLogicalSize();
     if (!dev_sz) {
         LOG(ERROR) << "Could not determine block device size: " << parsing_file_;
         return false;
@@ -679,6 +693,109 @@ bool CreateSnapshot::ParsePartition() {
     return ret;
 }
 
+static std::unique_ptr<android::fs_mgr::FsAvbHashtreeDescriptor> GetHashtreeDescriptorFromImage(
+        const SparseInfo& info, const std::string& partition_name) {
+    uint64_t logical_size = info.GetLogicalSize();
+    uint32_t block_size = info.GetBlockSize();
+
+    if (logical_size < block_size) {
+        LOG(ERROR) << "Image size too small: " << logical_size;
+        return nullptr;
+    }
+
+    uint64_t last_block_index = (logical_size / block_size) - 1;
+    std::vector<uint8_t> last_block(block_size);
+    if (!info.ReadBlocks(last_block_index, 1, last_block.data())) {
+        LOG(ERROR) << "Failed to read last block of partition " << partition_name;
+        return nullptr;
+    }
+
+    uint64_t footer_offset_in_block = block_size - AVB_FOOTER_SIZE;
+    AvbFooter footer;
+    memcpy(&footer, last_block.data() + footer_offset_in_block, AVB_FOOTER_SIZE);
+
+    uint64_t vbmeta_offset = 0;
+    uint64_t vbmeta_size = 0;
+
+    if (memcmp(footer.magic, AVB_FOOTER_MAGIC, AVB_FOOTER_MAGIC_LEN) == 0) {
+        vbmeta_offset = avb_be64toh(footer.vbmeta_offset);
+        vbmeta_size = avb_be64toh(footer.vbmeta_size);
+        LOG(INFO) << partition_name << ": Found AVB footer. vbmeta_offset: " << vbmeta_offset
+                  << ", vbmeta_size: " << vbmeta_size;
+    } else {
+        LOG(INFO) << partition_name << ": No AVB footer found. Assuming vbmeta is at offset 0";
+        vbmeta_offset = 0;
+
+        std::vector<uint8_t> first_block(block_size);
+        if (!info.ReadBlocks(0, 1, first_block.data())) {
+            LOG(ERROR) << "Failed to read first block of partition " << partition_name;
+            return nullptr;
+        }
+
+        AvbVBMetaImageHeader* vbmeta_header =
+                reinterpret_cast<AvbVBMetaImageHeader*>(first_block.data());
+        if (memcmp(vbmeta_header->magic, AVB_MAGIC, AVB_MAGIC_LEN) != 0) {
+            LOG(ERROR) << partition_name << ": Bad vbmeta magic at offset 0";
+            return nullptr;
+        }
+
+        vbmeta_size = sizeof(AvbVBMetaImageHeader) +
+                      avb_be64toh(vbmeta_header->authentication_data_block_size) +
+                      avb_be64toh(vbmeta_header->auxiliary_data_block_size);
+        LOG(INFO) << partition_name << ": Calculated vbmeta_size from header: " << vbmeta_size;
+    }
+
+    if (vbmeta_size == 0 || vbmeta_size > android::fs_mgr::VBMetaData::kMaxVBMetaSize) {
+        LOG(ERROR) << partition_name << ": Invalid vbmeta size: " << vbmeta_size;
+        return nullptr;
+    }
+
+    uint64_t vbmeta_start_block = vbmeta_offset / block_size;
+    uint64_t vbmeta_end_block = (vbmeta_offset + vbmeta_size + block_size - 1) / block_size;
+    uint32_t num_blocks = vbmeta_end_block - vbmeta_start_block;
+
+    std::vector<uint8_t> vbmeta_blocks(num_blocks * block_size);
+    if (!info.ReadBlocks(vbmeta_start_block, num_blocks, vbmeta_blocks.data())) {
+         LOG(ERROR) << partition_name << ": Failed to read vbmeta blocks";
+         return nullptr;
+    }
+
+    uint64_t offset_in_first_block = vbmeta_offset % block_size;
+    uint8_t* vbmeta_data = vbmeta_blocks.data() + offset_in_first_block;
+
+    android::fs_mgr::VBMetaData vbmeta(vbmeta_data, vbmeta_size, partition_name);
+    std::string real_partition_name = partition_name;
+    auto partition_names = android::fs_mgr::GetAllPartitionNames(vbmeta);
+    if (std::find(partition_names.begin(), partition_names.end(), partition_name) ==
+        partition_names.end()) {
+        if (!partition_names.empty()) {
+            if (partition_names.size() == 1) {
+                real_partition_name = partition_names[0];
+                LOG(INFO) << "Partition " << partition_name
+                          << " not found in vbmeta, using " << real_partition_name;
+            } else {
+                for (const auto& name : partition_names) {
+                    if (partition_name.find(name) == 0 || name.find(partition_name) == 0) {
+                        real_partition_name = name;
+                        LOG(INFO) << "Partition " << partition_name
+                                  << " not found in vbmeta, matched to " << real_partition_name;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    auto descriptor =
+            android::fs_mgr::GetHashtreeDescriptor(real_partition_name, std::move(vbmeta));
+    if (descriptor == nullptr) {
+        LOG(ERROR) << real_partition_name << ": Hashtree descriptor not found in vbmeta";
+        return nullptr;
+    }
+
+    return descriptor;
+}
+
 static bool CalculateDigestForVerity(const void* buffer, size_t size, const void* salt,
                                      uint32_t salt_length, uint8_t* digest) {
     SHA256_CTX ctx;
@@ -697,7 +814,7 @@ static bool CalculateDigestForVerity(const void* buffer, size_t size, const void
     return true;
 }
 
-static bool GetBlockHashFromMerkelTree(android::base::borrowed_fd image_fd, uint64_t image_size,
+static bool GetBlockHashFromMerkelTree(const SparseInfo& info, uint64_t image_size,
                                        uint32_t data_block_size, uint32_t hash_block_size,
                                        uint64_t tree_offset,
                                        std::vector<std::string>& out_block_hash) {
@@ -730,9 +847,10 @@ static bool GetBlockHashFromMerkelTree(android::base::borrowed_fd image_fd, uint
     uint64_t blockidx = 0;
     uint64_t num_hash_blocks = level->first / hash_block_size;
     while ((t_read_blocks < num_hash_blocks) && (blockidx < data_block_count)) {
-        if (!android::base::ReadFullyAtOffset(image_fd, hash_block.data(), hash_block.size(),
-                                              block_offset)) {
-            LOG(ERROR) << "Failed to read tree block at offset: " << block_offset;
+        uint64_t block_index = block_offset / info.GetBlockSize();
+        uint32_t blocks_to_read = hash_block_size / info.GetBlockSize();
+        if (!info.ReadBlocks(block_index, blocks_to_read, hash_block.data())) {
+            LOG(ERROR) << "Failed to read tree block at index: " << block_index;
             return false;
         }
 
@@ -756,34 +874,26 @@ bool ExtractVerityHash(const std::string& image_path, const std::string& output_
     std::string fname = android::base::Basename(image_path.c_str());
     std::string partition_name = fname.substr(0, fname.find(".img"));
 
-    auto vbmeta = android::fs_mgr::LoadAndVerifyVbmetaByPath(
-            image_path, partition_name, "", true, false, false, nullptr, nullptr, nullptr);
-    if (vbmeta == nullptr) {
-        LOG(ERROR) << "LoadAndVerifyVbmetaByPath failed for: " << image_path;
+    auto info = SparseInfo::Open(image_path);
+    if (!info) {
+        LOG(ERROR) << "Failed to open image: " << image_path;
         return false;
     }
 
-    auto descriptor = android::fs_mgr::GetHashtreeDescriptor(partition_name, std::move(*vbmeta));
+    auto descriptor = GetHashtreeDescriptorFromImage(*info, partition_name);
     if (descriptor == nullptr) {
-        LOG(ERROR) << "GetHashtreeDescriptor failed for partition: " << partition_name;
-        return false;
-    }
-
-    android::base::unique_fd fd(open(image_path.c_str(), O_RDONLY));
-    if (fd < 0) {
-        PLOG(ERROR) << "Failed to open image: " << image_path;
         return false;
     }
 
     std::vector<std::string> block_hash;
-    if (!GetBlockHashFromMerkelTree(fd, descriptor->image_size, descriptor->data_block_size,
+    if (!GetBlockHashFromMerkelTree(*info, descriptor->image_size, descriptor->data_block_size,
                                     descriptor->hash_block_size, descriptor->tree_offset,
                                     block_hash)) {
         LOG(ERROR) << "GetBlockHashFromMerkelTree failed";
         return false;
     }
 
-    uint64_t dev_sz = lseek(fd, 0, SEEK_END);
+    uint64_t dev_sz = info->GetLogicalSize();
     uint64_t fec_size = dev_sz - descriptor->image_size;
     if (fec_size % descriptor->data_block_size != 0) {
         LOG(ERROR) << "fec_size isn't multiple of data block size";
@@ -800,9 +910,10 @@ bool ExtractVerityHash(const std::string& image_path, const std::string& output_
     uint64_t file_offset = descriptor->image_size;
     std::vector<uint8_t> hash_block(descriptor->hash_block_size, 0);
     while (file_offset < dev_sz) {
-        if (!android::base::ReadFullyAtOffset(fd, hash_block.data(),
-                                              descriptor->hash_block_size, file_offset)) {
-            LOG(ERROR) << "Failed to read tree block at offset: " << file_offset;
+        uint64_t block_index = file_offset / info->GetBlockSize();
+        uint32_t blocks_to_read = descriptor->hash_block_size / info->GetBlockSize();
+        if (!info->ReadBlocks(block_index, blocks_to_read, hash_block.data())) {
+            LOG(ERROR) << "Failed to read tree block at index: " << block_index;
             return false;
         }
         std::string digest(32, '\0');
@@ -871,12 +982,15 @@ int main(int argc, char* argv[]) {
     ::gflags::SetUsageMessage(kUsage);
     ::gflags::ParseCommandLineFlags(&argc, &argv, true);
 
+    std::string source_file = FLAGS_source;
+    std::string target_file = FLAGS_target;
+
     if (!FLAGS_extract_verity.empty()) {
-        if (FLAGS_source.empty()) {
+        if (source_file.empty()) {
             LOG(ERROR) << "--source (image path) is required for --extract_verity";
             return 1;
         }
-        if (!android::snapshot::ExtractVerityHash(FLAGS_source, FLAGS_extract_verity)) {
+        if (!android::snapshot::ExtractVerityHash(source_file, FLAGS_extract_verity)) {
             LOG(ERROR) << "Failed to extract verity hash";
             return 1;
         }
@@ -885,19 +999,19 @@ int main(int argc, char* argv[]) {
 
     if (FLAGS_partition_size > 0) {
         // If --partition_size is specified, --source and --target must NOT be set.
-        if (!FLAGS_source.empty() || !FLAGS_target.empty()) {
+        if (!source_file.empty() || !target_file.empty()) {
             LOG(INFO) << kUsage;
             return 1;
         }
     } else {
         // Otherwise, --target is required.
-        if (FLAGS_target.empty()) {
+        if (target_file.empty()) {
             LOG(INFO) << kUsage;
             return 0;
         }
     }
 
-    if (FLAGS_target.empty() && !FLAGS_source.empty()) {
+    if (target_file.empty() && !source_file.empty()) {
         LOG(INFO) << kUsage;
         return 0;
     }
@@ -913,7 +1027,7 @@ int main(int argc, char* argv[]) {
             snapshotfile = FLAGS_output_dir + "/" + snapshotfile;
         }
     }
-    android::snapshot::CreateSnapshot snapshot(FLAGS_source, FLAGS_target, FLAGS_partition_size,
+    android::snapshot::CreateSnapshot snapshot(source_file, target_file, FLAGS_partition_size,
                                                snapshotfile, FLAGS_compression, FLAGS_merkel_tree,
                                                FLAGS_inplace_copy_ops);
 

@@ -217,6 +217,7 @@ cc_library_static {
         "libsnapshot_cow/writer_base.cpp",
         "libsnapshot_cow/writer_v2.cpp",
         "libsnapshot_cow/writer_v3.cpp",
+        "libsnapshot_cow/sparse_helper.cpp",
     ],
 
     header_libs: [

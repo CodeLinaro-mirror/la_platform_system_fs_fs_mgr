@@ -17,8 +17,10 @@
 #include <vector>
 #include <android-base/file.h>
 #include <android-base/logging.h>
+#include <android-base/scopeguard.h>
 #include <android-base/unique_fd.h>
 #include <gflags/gflags.h>
+#include "sparse_helper.h"
 #include <libsnapshot/cow_reader.h>
 #include "libsnapshot/cow_format.h"
 
@@ -31,11 +33,11 @@ namespace snapshot {
 
 using android::base::unique_fd;
 
-bool ReconstructTargetImage() {
+bool ReconstructTargetImage(const std::string& source_image_path) {
     // 1. Open files
-    unique_fd source_fd(open(FLAGS_source_image.c_str(), O_RDONLY));
-    if (source_fd < 0) {
-        PLOG(ERROR) << "Failed to open source image: " << FLAGS_source_image;
+    auto source_info = SparseInfo::Open(source_image_path);
+    if (!source_info) {
+        LOG(ERROR) << "Failed to open source image: " << source_image_path;
         return false;
     }
 
@@ -62,7 +64,7 @@ bool ReconstructTargetImage() {
         target_size = header3.op_count_max * block_size;
     }
 
-    uint64_t source_size = lseek(source_fd.get(), 0, SEEK_END);
+    uint64_t source_size = source_info->GetLogicalSize();
     if (target_size == 0) {
         // Find max new_block in COW ops
         uint64_t max_new_block = 0;
@@ -97,27 +99,25 @@ bool ReconstructTargetImage() {
     uint64_t copy_size = std::min(source_size, target_size);
     LOG(INFO) << "Copying base source image to target (size: " << copy_size << ")...";
 
-    std::vector<char> copy_buffer(1024 * 1024); // 1MB buffer
-    if (lseek(source_fd.get(), 0, SEEK_SET) < 0) {
-        PLOG(ERROR) << "Failed to seek source";
-        return false;
-    }
-    if (lseek(target_fd.get(), 0, SEEK_SET) < 0) {
-        PLOG(ERROR) << "Failed to seek target";
-        return false;
-    }
-    uint64_t remaining = copy_size;
-    while (remaining > 0) {
-        size_t to_read = std::min(remaining, (uint64_t)copy_buffer.size());
-        if (!android::base::ReadFully(source_fd, copy_buffer.data(), to_read)) {
-            PLOG(ERROR) << "Failed to read from source image";
+    uint64_t block_size_bytes = source_info->GetBlockSize();
+    uint64_t total_blocks_to_copy = copy_size / block_size_bytes;
+    uint32_t chunk_blocks = 256;
+    std::vector<uint8_t> copy_buffer(chunk_blocks * block_size_bytes);
+
+    uint64_t current_block = 0;
+    while (current_block < total_blocks_to_copy) {
+        uint32_t to_read = std::min((uint64_t)chunk_blocks, total_blocks_to_copy - current_block);
+        if (!source_info->ReadBlocks(current_block, to_read, copy_buffer.data())) {
+            LOG(ERROR) << "Failed to read blocks from source image at block " << current_block;
             return false;
         }
-        if (!android::base::WriteFully(target_fd, copy_buffer.data(), to_read)) {
-            PLOG(ERROR) << "Failed to write to target image";
+        uint64_t target_offset = current_block * block_size_bytes;
+        if (!android::base::WriteFullyAtOffset(target_fd, copy_buffer.data(),
+                                               to_read * block_size_bytes, target_offset)) {
+            PLOG(ERROR) << "Failed to write to target image at offset " << target_offset;
             return false;
         }
-        remaining -= to_read;
+        current_block += to_read;
     }
 
     // 5. Apply COW operations
@@ -154,11 +154,11 @@ bool ReconstructTargetImage() {
                 return false;
             }
         } else if (op->type() == kCowCopyOp) {
-            uint64_t source_offset = op->source() * block_size;
+            uint64_t source_block = op->source();
             block_buffer.resize(block_size);
-            if (!android::base::ReadFullyAtOffset(source_fd, block_buffer.data(),
-                                                  block_size, source_offset)) {
-                PLOG(ERROR) << "Failed to read source block at offset " << source_offset;
+            if (!source_info->ReadBlocks(source_block, 1, block_buffer.data())) {
+                LOG(ERROR) << "Failed to read source block " << source_block
+                           << " from source image";
                 return false;
             }
             if (!android::base::WriteFullyAtOffset(target_fd, block_buffer.data(),
@@ -190,7 +190,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    if (!android::snapshot::ReconstructTargetImage()) {
+    if (!android::snapshot::ReconstructTargetImage(FLAGS_source_image)) {
         return 1;
     }
     return 0;
