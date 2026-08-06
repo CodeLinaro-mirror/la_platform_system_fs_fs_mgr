@@ -294,14 +294,9 @@ cc_binary {
     srcs: [
         "userdata_alias_remove.cpp",
     ],
-    header_libs: [
-        "libbase_headers",
-    ],
-    static_libs: [
-        "libfstab",
-    ],
     shared_libs: [
         "libbase",
+        "liblog",
     ],
     system_ext_specific: true,
     init_rc: ["userdata.alias.remove.rc"],
