@@ -36,6 +36,8 @@ cc_library {
         "liblog",
     ] + libvbmeta_lib_deps,
     export_include_dirs: ["include"],
+    // Bulk-suppressed; see b/477268523 for details
+    cflags: ["-Wno-nontrivial-memcall"],
 }
 
 cc_test_host {
