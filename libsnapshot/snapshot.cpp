@@ -2207,6 +2207,17 @@ bool SnapshotManager::AreAllSnapshotsCancelled(LockedFile* lock) {
         return true;
     }
 
+    // No snapshot partitions means this is a static-partitions-only OTA
+    // (e.g. boot_ota_16k page-size switch is one such case). All target
+    // partitions are written directly without snapshots; there is nothing
+    // that could have been "re-flashed". Treating an empty list as
+    // "all cancelled" would incorrectly cancel a valid update.
+    if (snapshots.empty()) {
+        LOG(INFO) << "No snapshot partitions found; "
+                  << "static-partitions-only update is not cancelled.";
+        return false;
+    }
+
     std::map<std::string, bool> flashing_status;
 
     if (!GetSnapshotFlashingStatus(lock, snapshots, &flashing_status)) {
@@ -4205,6 +4216,25 @@ bool SnapshotManager::HandleImminentDataWipe(const std::function<void()>& callba
                     LOG(INFO) << "Slot is marked successful, allowing wipe and merge.";
                     try_merge = true;
                     break;
+                }
+
+                // For static-partitions-only OTAs (e.g. boot_ota_16k page
+                // size switch is one such case), there are no snapshot
+                // partitions — all target partitions are written directly.
+                // Rolling back the slot switch would lose the update. Detect
+                // this by checking whether any snapshot entries exist; if
+                // none, allow the wipe without reverting the active slot.
+                {
+                    auto check_lock = LockExclusive();
+                    std::vector<std::string> existing_snapshots;
+                    if (check_lock &&
+                        ListSnapshots(check_lock.get(), &existing_snapshots) &&
+                        existing_snapshots.empty()) {
+                        LOG(INFO) << "No snapshot partitions found; "
+                                     "static-partitions-only update detected. "
+                                     "Allowing wipe without slot rollback.";
+                        break;
+                    }
                 }
 
                 // We're not allowed to forward merge, so forcefully rollback the
