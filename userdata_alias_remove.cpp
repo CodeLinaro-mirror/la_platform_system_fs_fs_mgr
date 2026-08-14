@@ -15,52 +15,37 @@
  */
 
 /*
- * This removes a userdata aliasing file, which maps storage space for
- * a specific purpose to a special-purpose partition, allowing for its
- * later release.
+ * This executes vdc to release a userdata device aliasing file.
  */
 
 #include <errno.h>
 #include <error.h>
-#include <stdio.h>
+#include <string>
+#include <unistd.h>
 
-#include <android-base/file.h>
+#include <android-base/logging.h>
 #include <android-base/properties.h>
-
-#include <fstab/fstab.h>
 
 static constexpr const char* ALIAS_REMOVE_PROP_NAME = "userdata.alias.remove";
 
 int main(void) {
-    android::fs_mgr::Fstab fstab;
-    if (!android::fs_mgr::ReadDefaultFstab(&fstab)) {
-        error(1, 0, "no valid fstab");
-    }
-
-    android::fs_mgr::FstabEntry* dataEntry =
-            android::fs_mgr::GetEntryForMountPoint(&fstab, "/data");
-    if (!dataEntry) {
-        error(1, 0, "/data is not mounted yet");
-    }
-
-    /* Only F2FS supports device aliasing file */
-    if (dataEntry->fs_type != "f2fs") {
-        return 0;
-    }
-
     std::string target = android::base::GetProperty(ALIAS_REMOVE_PROP_NAME, "");
-    for (size_t i = 0; i < dataEntry->user_devices.size(); ++i) {
-        if (dataEntry->device_aliased[i]) {
-            std::string deviceName = android::base::Basename(dataEntry->user_devices[i]);
-            if (target == deviceName) {
-                std::string filename = "/data/" + target;
-                if (unlink(filename.c_str())) {
-                    error(1, errno, "Failed to remove file: %s", filename.c_str());
-                }
-                return 0;
-            }
-        }
+    if (target.empty()) {
+        error(1, 0, "Property %s is empty", ALIAS_REMOVE_PROP_NAME);
     }
 
-    error(1, 0, "%s is not a device aliasing file", target.c_str());
+    LOG(INFO) << "userdata_alias_remove executing vdc to remove: " << target;
+
+    const char* args[] = {
+            "/system/bin/vdc",
+            "volume",
+            "controlAliasingSpace",
+            target.c_str(),
+            "false",
+            nullptr,
+    };
+
+    execv(args[0], const_cast<char* const*>(args));
+    error(1, errno, "Failed to exec %s", args[0]);
+    return 1;
 }
