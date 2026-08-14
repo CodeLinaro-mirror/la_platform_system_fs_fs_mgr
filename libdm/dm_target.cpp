@@ -163,6 +163,30 @@ std::string DmTargetVerity::GetParameterString() const {
     return base + " " + std::to_string(optional_args_.size()) + " " + optional;
 }
 
+bool DmTargetVerity::ParseStatusInfo(const std::string& status_string,
+                                     DmVerityStatusInfo* status_info) {
+    if (status_string.empty()) return false;
+
+    status_info->is_valid = false;
+    status_info->fec_enabled = true;
+    status_info->corrected_blocks = 0;
+
+    if (status_string[0] == 'V') {
+        status_info->is_valid = true;
+        if (sscanf(status_string.c_str(), "V %" PRId64, &status_info->corrected_blocks) != 1) {
+            status_info->fec_enabled = false;
+        }
+    } else if (status_string[0] == 'C') {
+        if (sscanf(status_string.c_str(), "C %" PRId64, &status_info->corrected_blocks) != 1) {
+            status_info->fec_enabled = false;
+        }
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 std::string DmTargetAndroidVerity::GetParameterString() const {
     return keyid_ + " " + block_device_;
 }
