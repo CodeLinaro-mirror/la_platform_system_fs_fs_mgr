@@ -578,3 +578,38 @@ TEST_F(DmTest, RedactDmCrypt) {
     ASSERT_EQ(targets.size(), 1);
     EXPECT_EQ(targets[0].data.find(kKey), std::string::npos);
 }
+
+TEST_F(DmTest, ParseStatusInfo) {
+    DmVerityStatusInfo status;
+
+    // Valid blocks
+    EXPECT_TRUE(DmTargetVerity::ParseStatusInfo("V 12345", &status));
+    EXPECT_TRUE(status.is_valid);
+    EXPECT_TRUE(status.fec_enabled);
+    EXPECT_EQ(12345, status.corrected_blocks);
+
+    EXPECT_TRUE(DmTargetVerity::ParseStatusInfo("V 0", &status));
+    EXPECT_TRUE(status.is_valid);
+    EXPECT_TRUE(status.fec_enabled);
+    EXPECT_EQ(0, status.corrected_blocks);
+
+    // Valid without FEC block value
+    EXPECT_TRUE(DmTargetVerity::ParseStatusInfo("V -", &status));
+    EXPECT_TRUE(status.is_valid);
+    EXPECT_FALSE(status.fec_enabled);
+
+    // Corrupted blocks
+    EXPECT_TRUE(DmTargetVerity::ParseStatusInfo("C 999", &status));
+    EXPECT_FALSE(status.is_valid);
+    EXPECT_TRUE(status.fec_enabled);
+    EXPECT_EQ(999, status.corrected_blocks);
+
+    // Corrupted without FEC block value
+    EXPECT_TRUE(DmTargetVerity::ParseStatusInfo("C -", &status));
+    EXPECT_FALSE(status.is_valid);
+    EXPECT_FALSE(status.fec_enabled);
+
+    // Invalid/Edge cases
+    EXPECT_FALSE(DmTargetVerity::ParseStatusInfo("", &status));
+    EXPECT_FALSE(DmTargetVerity::ParseStatusInfo("X 123", &status));
+}
