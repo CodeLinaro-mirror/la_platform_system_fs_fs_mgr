@@ -2067,6 +2067,52 @@ TEST_F(SnapshotUpdateTest, DataWipeMergeInRecovery) {
     EXPECT_FALSE(test_device->IsSlotUnbootable(1));
 }
 
+// Test that if we reboot into recovery with a static-partitions-only update (no
+// snapshots), a data wipe does not force a rollback.
+TEST_F(SnapshotUpdateTest, DataWipeNoSnapshotsInRecovery) {
+    // Execute a static-partitions-only update (no dynamic snapshots).
+    ASSERT_TRUE(sm->BeginUpdate());
+    ASSERT_TRUE(sm->FinishedSnapshotWrites(false));
+
+    // Simulate shutting down the device.
+    ASSERT_TRUE(UnmapAll());
+
+    // Simulate a reboot into recovery on the target slot.
+    auto test_device = new TestDeviceInfo(fake_super, "_b");
+    test_device->set_recovery(true);
+    auto new_sm = NewManagerForFirstStageMount(test_device);
+
+    EXPECT_EQ(new_sm->GetUpdateState(), UpdateState::Unverified);
+    ASSERT_TRUE(new_sm->HandleImminentDataWipe());
+    // Manually mount metadata so that we can call GetUpdateState() below.
+    MountMetadata();
+    EXPECT_FALSE(test_device->IsSlotUnbootable(1));
+    EXPECT_FALSE(test_device->IsSlotUnbootable(0));
+    EXPECT_EQ(new_sm->GetUpdateState(), UpdateState::None);
+}
+
+// Test that a static-partitions-only update (no snapshots) is not treated as
+// cancelled when booting into the target slot.
+TEST_F(SnapshotUpdateTest, StaticPartitionsOnlyUpdateNotCancelled) {
+    // Execute a static-partitions-only update (no dynamic snapshots).
+    ASSERT_TRUE(sm->BeginUpdate());
+    ASSERT_TRUE(sm->FinishedSnapshotWrites(false));
+
+    // Simulate shutting down the device.
+    ASSERT_TRUE(UnmapAll());
+
+    // Simulate booting into target slot _b.
+    auto test_device = new TestDeviceInfo(fake_super, "_b");
+    auto new_sm = NewManagerForFirstStageMount(test_device);
+
+    EXPECT_EQ(new_sm->GetUpdateState(), UpdateState::Unverified);
+    EXPECT_EQ(new_sm->ProcessUpdateState(), UpdateState::Unverified);
+
+    // Initiate merge and verify it completes without being cancelled.
+    ASSERT_TRUE(new_sm->InitiateMerge());
+    EXPECT_EQ(new_sm->ProcessUpdateState(), UpdateState::MergeCompleted);
+}
+
 // Test that after an OTA and a bootloader rollback with no merge, we can wipe
 // data in recovery.
 TEST_F(SnapshotUpdateTest, DataWipeAfterRollback) {
