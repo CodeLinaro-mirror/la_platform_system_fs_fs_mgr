@@ -138,6 +138,12 @@ class DmTargetStripe final : public DmTarget {
     std::string block_device1_;
 };
 
+struct DmVerityStatusInfo {
+    bool is_valid;
+    bool fec_enabled;
+    int64_t corrected_blocks;
+};
+
 class DmTargetVerity final : public DmTarget {
   public:
     DmTargetVerity(uint64_t start, uint64_t length, uint32_t version,
@@ -155,6 +161,8 @@ class DmTargetVerity final : public DmTarget {
     std::string name() const override { return "verity"; }
     std::string GetParameterString() const override;
     bool Valid() const override { return valid_; }
+
+    static bool ParseStatusInfo(const std::string& status_string, DmVerityStatusInfo* status_info);
 
   private:
     std::vector<std::string> base_args_;
